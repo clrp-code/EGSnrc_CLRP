@@ -268,7 +268,7 @@ There is an example geometry included in the examples/seeds_in_xyz_aenv.geom fil
             # the Sobol sequence is only used for box shapes.
             :start shape:
 
-                type = box
+                library = egs_box_shape
                 box size = 0.082 0.082 0.452
 
             :stop shape:
