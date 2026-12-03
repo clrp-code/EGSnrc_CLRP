@@ -27,6 +27,7 @@
 #  Contributors:    Marc Chamberland
 #                   Rowan Thomson
 #                   Dave Rogers
+#                   Hannah Gallop
 #
 ###############################################################################
 #
@@ -317,8 +318,41 @@ EGS_BaseGeometry *parse_egsphant(string fpath, map<string, EGS_Float> med_rhos) 
     return result;
 }
 
+static bool EGS_GLIB_LOCAL inputSet = false;
 
 extern "C" {
+
+    static void setInputs() {
+        inputSet = true;
+
+        setBaseGeometryInputs(false);
+
+        geomBlockInput->getSingleInput("library")->setValues({"egs_glib"});
+
+        // Format: name, isRequired, description, vector string of allowed values
+        geomBlockInput->addSingleInput("include file", true, "The path to some geometry.");
+    }
+
+    EGS_GLIB_EXPORT string getExample() {
+        string example;
+        example = {
+            R"(
+    # Example of egs_glib
+    #:start geometry:
+        name = my_glib
+        library = egs_glib
+        include file = /path to some external file/
+    :stop geometry:
+)"};
+        return example;
+    }
+
+    EGS_GLIB_EXPORT shared_ptr<EGS_BlockInput> getInputs() {
+        if(!inputSet) {
+            setInputs();
+        }
+        return geomBlockInput;
+    }
 
     /*! createGeometry function for glib shim */
     EGS_GLIB_EXPORT EGS_BaseGeometry *createGeometry(EGS_Input *input) {
