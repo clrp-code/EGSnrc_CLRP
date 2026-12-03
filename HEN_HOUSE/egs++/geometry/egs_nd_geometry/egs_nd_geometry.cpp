@@ -855,7 +855,7 @@ void EGS_XYZGeometry::finishInitialization() {
 
     if (is_gzip) {
 #ifdef HAS_GZSTREAM
-        binf.open(dens_file);
+        binf.open(dens_file.c_str());
         data = &binf;
 #else
         egsWarning("Tried to read gzipped egsphant but egs_ndgeometry was not compiled with gzip support\n");
