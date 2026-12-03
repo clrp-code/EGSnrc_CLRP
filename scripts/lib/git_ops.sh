@@ -190,7 +190,7 @@ cmd_install() {
         _cmd_install_bootstrap
     elif is_release_install_tree; then
         _cmd_install_release_inplace
-    elif [[ -d "$REPO_ROOT/.git" ]]; then
+    elif [[ -e "$REPO_ROOT/.git" ]]; then
         _cmd_install_git_tree
     elif (( INSTALL_GIT )); then
         _cmd_install_git_clone

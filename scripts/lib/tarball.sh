@@ -14,7 +14,8 @@ is_release_install_tree() {
     [[ -n "${REPO_ROOT:-}" ]] || return 1
     [[ -f "$REPO_ROOT/eb-setup.sh" ]] || return 1
     [[ -f "$REPO_ROOT/HEN_HOUSE/specs/unix.spec" ]] || return 1
-    [[ ! -d "$REPO_ROOT/.git" ]] || return 1
+    # -e, not -d: .git is a file in a git worktree or submodule checkout
+    [[ ! -e "$REPO_ROOT/.git" ]] || return 1
 }
 
 # Where bootstrap install placed (or will place) the full release tree.
@@ -59,7 +60,7 @@ _read_installed_release_version() {
     local spec="${HEN_HOUSE%/}/specs/release.mk"
     [[ -f "$spec" ]] || return 0
     grep -E '^EGS_RELEASE[[:space:]]*=' "$spec" 2>/dev/null | head -1 \
-        | sed -E 's/^EGS_RELEASE[[:space:]]*=[[:space:]]*-DEGS_RELEASE="\\"([^"\\]+)\\""/\1/'
+        | sed -E 's/^EGS_RELEASE[[:space:]]*=[[:space:]]*-DEGS_RELEASE="\\"([^"\\]+)\\""/\1/' || true
 }
 
 # Pick end-user tarball asset URL from GitHub releases JSON (read stdin).
@@ -255,7 +256,7 @@ cmd_update_from_tarball() {
     [[ -n "$EGS_CONFIG_RESOLVED" && -f "$EGS_CONFIG_RESOLVED" ]] \
         || die "EGS_CONFIG must be set for tarball update"
     [[ -n "$HEN_HOUSE" && -d "$HEN_HOUSE" ]] || die "HEN_HOUSE not found"
-    if [[ -d "$REPO_ROOT/.git" ]]; then
+    if [[ -e "$REPO_ROOT/.git" ]]; then
         die "git checkout detected — use: eb-setup.sh update (without --from-tarball)"
     fi
     if (( STASH || STRICT )); then

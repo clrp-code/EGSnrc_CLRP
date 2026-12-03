@@ -312,6 +312,49 @@ else
     bad "pickup after configure: $pickup18"
 fi
 
+# 19) a configure log without EGS_HOME does not end the script silently
+tmp19=$(mktemp -d)
+mkdir -p "$tmp19/HEN_HOUSE/log" "$tmp19/HEN_HOUSE/specs"
+printf 'nothing useful\n' > "$tmp19/HEN_HOUSE/log/configure-test.log"
+printf 'no release line\n' > "$tmp19/HEN_HOUSE/specs/release.mk"
+log19=$(bash -c '
+    set -euo pipefail
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    source "'"$ROOT"'/scripts/lib/tarball.sh"
+    HEN_HOUSE="'"$tmp19"'/HEN_HOUSE"
+    eh="$(_egs_home_from_configure_logs)"
+    ver="$(_read_installed_release_version)"
+    echo "reached:[$eh][$ver]"
+' 2>&1 || true)
+rm -rf "$tmp19"
+if [[ "$log19" == "reached:[][no release line]" || "$log19" == "reached:[][]" ]]; then
+    ok 'missing EGS_HOME / EGS_RELEASE lines do not stop the script'
+else
+    bad "missing EGS_HOME / EGS_RELEASE lines: $log19"
+fi
+
+# 20) env --dry-run prints the shell setup without writing eb-env.sh
+tmp20=$(mktemp -d)
+mkdir -p "$tmp20/scripts" "$tmp20/HEN_HOUSE/specs" "$tmp20/egs_home"
+cp "$ROOT/eb-setup.sh" "$tmp20/"; cp -R "$ROOT/scripts/lib" "$tmp20/scripts/"
+printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$tmp20" > "$tmp20/HEN_HOUSE/specs/t.conf"
+env20=$(bash -c '
+    cd "'"$tmp20"'"
+    unset HEN_HOUSE
+    export EGS_CONFIG="'"$tmp20"'/HEN_HOUSE/specs/t.conf" EGS_HOME="'"$tmp20"'/egs_home/"
+    ./eb-setup.sh env --dry-run 2>&1
+    [[ -e eb-env.sh ]] && echo "written:yes" || echo "written:no"
+    ./eb-setup.sh env >/dev/null 2>&1
+    [[ -e eb-env.sh ]] && echo "saved:yes" || echo "saved:no"
+' 2>&1 || true)
+rm -rf "$tmp20"
+if echo "$env20" | grep -q '^written:no$' && echo "$env20" | grep -q '^saved:yes$' \
+    && echo "$env20" | grep -q 'export EGS_CONFIG='; then
+    ok 'env --dry-run does not write eb-env.sh'
+else
+    bad "env --dry-run: $env20"
+fi
+
 echo "---"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))
