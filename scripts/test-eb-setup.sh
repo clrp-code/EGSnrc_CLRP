@@ -231,15 +231,17 @@ fi
 # 15) build-eb-setup-tarball.sh layout
 if [[ -x "$ROOT/scripts/build-eb-setup-tarball.sh" ]]; then
     eb_out="$("$ROOT/scripts/build-eb-setup-tarball.sh" 9.9.9-eb-test 2>&1)" || true
-    if [[ -f "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" ]] \
-        && tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" | grep -q 'eb-setup.sh' \
-        && tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" | grep -q 'scripts/lib/tarball.sh'; then
+    # List the archive into a variable first. With "tar | grep -q" under
+    # pipefail, grep exits at the first match and tar can be killed while it
+    # is still writing, which fails the test at random.
+    eb_list="$(tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" 2>/dev/null || true)"
+    if [[ "$eb_list" == *"/eb-setup.sh"* && "$eb_list" == *"/scripts/lib/tarball.sh"* ]]; then
         ok 'build-eb-setup-tarball.sh packs eb-setup.sh + scripts'
-        rm -rf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test" \
-               "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz"
     else
         bad "build-eb-setup-tarball.sh: $eb_out"
     fi
+    rm -rf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test" \
+           "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz"
 else
     bad 'build-eb-setup-tarball.sh not executable'
 fi
@@ -286,6 +288,28 @@ if echo "$egspp_out" | grep -q '^dry:0$' && echo "$egspp_out" | grep -q '^n:1$' 
     ok 'update adds EGSPP_LIB to a pre-v2026 config'
 else
     bad "ensure_config_egspp_lib: $egspp_out"
+fi
+
+# 18) pickup after configure picks the newest config (GNU and BSD stat)
+tmp18=$(mktemp -d)
+mkdir -p "$tmp18/HEN_HOUSE/specs" "$tmp18/egs_home"
+printf 'my_machine = old\n' > "$tmp18/HEN_HOUSE/specs/old.conf"
+printf 'my_machine = new\n' > "$tmp18/HEN_HOUSE/specs/new.conf"
+printf 'no machine here\n'  > "$tmp18/HEN_HOUSE/specs/other.conf"
+touch -t 202001010000 "$tmp18/HEN_HOUSE/specs/old.conf"
+pickup18=$(bash -c '
+    set -euo pipefail
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    HEN_HOUSE="'"$tmp18"'/HEN_HOUSE"
+    REPO_ROOT="'"$tmp18"'"
+    pickup_egsnrc_env_after_configure >/dev/null
+    echo "$MY_MACHINE|$EGS_CONFIG_RESOLVED"
+' 2>&1 || true)
+rm -rf "$tmp18"
+if [[ "$pickup18" == "new|"*"/specs/new.conf" ]]; then
+    ok 'pickup after configure selects the newest config'
+else
+    bad "pickup after configure: $pickup18"
 fi
 
 echo "---"

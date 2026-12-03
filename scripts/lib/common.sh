@@ -138,7 +138,9 @@ EOF
 
 _config_value() {
     local key="$1" file="$2"
-    grep -E "^${key}[[:space:]]*=" "$file" 2>/dev/null | head -1 | sed -E "s/^${key}[[:space:]]*=[[:space:]]*//" | tr -d '\r'
+    # "|| true": a missing key gives an empty value, not a failed pipeline
+    # (the caller runs under "set -e -o pipefail").
+    grep -E "^${key}[[:space:]]*=" "$file" 2>/dev/null | head -1 | sed -E "s/^${key}[[:space:]]*=[[:space:]]*//" | tr -d '\r' || true
 }
 
 # Default end-user install location (short path for Mortran machine.macros).
@@ -367,8 +369,11 @@ pickup_egsnrc_env_after_configure() {
     for f in "$spec_dir"/*.conf; do
         [[ -f "$f" ]] || continue
         grep -q '^my_machine[[:space:]]*=' "$f" || continue
-        m=$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f")
-        if (( m > newest_m )); then newest_m=$m; newest=$f; fi
+        # GNU form first: on Linux "stat -f" reports the file system instead
+        # of failing cleanly, and its output would end up in $m.
+        m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || true)
+        [[ "$m" =~ ^[0-9]+$ ]] || m=0
+        if [[ -z "$newest" ]] || (( m > newest_m )); then newest_m=$m; newest=$f; fi
     done
     [[ -n "$newest" ]] || die "no EGSnrc config found in $spec_dir after configure"
     EGS_CONFIG_RESOLVED="$newest"
