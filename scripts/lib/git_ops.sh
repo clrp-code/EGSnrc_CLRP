@@ -169,6 +169,7 @@ cmd_update() {
         log "pulling egs_brachy submodule..."
         run git -C "$EB_SUBMODULE" pull origin main
     fi
+    ensure_config_egspp_lib
     log "rebuilding egs++..."
     run make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse
@@ -189,7 +190,7 @@ cmd_install() {
         _cmd_install_bootstrap
     elif is_release_install_tree; then
         _cmd_install_release_inplace
-    elif [[ -d "$REPO_ROOT/.git" ]]; then
+    elif [[ -e "$REPO_ROOT/.git" ]]; then
         _cmd_install_git_tree
     elif (( INSTALL_GIT )); then
         _cmd_install_git_clone

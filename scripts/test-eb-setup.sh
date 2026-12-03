@@ -231,15 +231,17 @@ fi
 # 15) build-eb-setup-tarball.sh layout
 if [[ -x "$ROOT/scripts/build-eb-setup-tarball.sh" ]]; then
     eb_out="$("$ROOT/scripts/build-eb-setup-tarball.sh" 9.9.9-eb-test 2>&1)" || true
-    if [[ -f "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" ]] \
-        && tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" | grep -q 'eb-setup.sh' \
-        && tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" | grep -q 'scripts/lib/tarball.sh'; then
+    # List the archive into a variable first. With "tar | grep -q" under
+    # pipefail, grep exits at the first match and tar can be killed while it
+    # is still writing, which fails the test at random.
+    eb_list="$(tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" 2>/dev/null || true)"
+    if [[ "$eb_list" == *"/eb-setup.sh"* && "$eb_list" == *"/scripts/lib/tarball.sh"* ]]; then
         ok 'build-eb-setup-tarball.sh packs eb-setup.sh + scripts'
-        rm -rf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test" \
-               "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz"
     else
         bad "build-eb-setup-tarball.sh: $eb_out"
     fi
+    rm -rf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test" \
+           "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz"
 else
     bad 'build-eb-setup-tarball.sh not executable'
 fi
@@ -261,6 +263,96 @@ if echo "$boot_install_out" | grep -q 'bootstrap installer' \
     ok 'bootstrap install dry-run targets ~/EGSnrc_CLRP'
 else
     bad "bootstrap install dry-run: $boot_install_out"
+fi
+
+# 17) update adds EGSPP_LIB to a pre-v2026 config, once, as configure writes it
+egspp_out=$(bash -c '
+    tmp=$(mktemp -d)
+    mkdir -p "$tmp/HEN_HOUSE/specs" "$tmp/HEN_HOUSE/makefiles"
+    printf "my_machine = old\nIAEA_LIB = -L\$(abs_dso) -liaea_phsp\n" > "$tmp/HEN_HOUSE/specs/old.conf"
+    printf "lib_link1 = -L\$(abs_dso) -Wl,-rpath,\$(abs_dso)\nlink2_prefix = -l\nlink2_suffix = \n" \
+        > "$tmp/HEN_HOUSE/specs/egspp_old.conf"
+    echo "... \$(EGSPP_LIB)" > "$tmp/HEN_HOUSE/makefiles/standard_makefile"
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    HEN_HOUSE="$tmp/HEN_HOUSE"; MY_MACHINE=old
+    EGS_CONFIG_RESOLVED="$tmp/HEN_HOUSE/specs/old.conf"
+    DRY_RUN=1; ensure_config_egspp_lib >/dev/null
+    echo "dry:$(grep -c "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED")"
+    DRY_RUN=0; ensure_config_egspp_lib >/dev/null; ensure_config_egspp_lib >/dev/null
+    echo "n:$(grep -c "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED")"
+    grep "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED"
+    rm -rf "$tmp"
+' 2>&1 || true)
+if echo "$egspp_out" | grep -q '^dry:0$' && echo "$egspp_out" | grep -q '^n:1$' \
+    && echo "$egspp_out" | grep -Fq 'EGSPP_LIB = -L$(abs_dso) -Wl,-rpath,$(abs_dso) -legspp'; then
+    ok 'update adds EGSPP_LIB to a pre-v2026 config'
+else
+    bad "ensure_config_egspp_lib: $egspp_out"
+fi
+
+# 18) pickup after configure picks the newest config (GNU and BSD stat)
+tmp18=$(mktemp -d)
+mkdir -p "$tmp18/HEN_HOUSE/specs" "$tmp18/egs_home"
+printf 'my_machine = old\n' > "$tmp18/HEN_HOUSE/specs/old.conf"
+printf 'my_machine = new\n' > "$tmp18/HEN_HOUSE/specs/new.conf"
+printf 'no machine here\n'  > "$tmp18/HEN_HOUSE/specs/other.conf"
+touch -t 202001010000 "$tmp18/HEN_HOUSE/specs/old.conf"
+pickup18=$(bash -c '
+    set -euo pipefail
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    HEN_HOUSE="'"$tmp18"'/HEN_HOUSE"
+    REPO_ROOT="'"$tmp18"'"
+    pickup_egsnrc_env_after_configure >/dev/null
+    echo "$MY_MACHINE|$EGS_CONFIG_RESOLVED"
+' 2>&1 || true)
+rm -rf "$tmp18"
+if [[ "$pickup18" == "new|"*"/specs/new.conf" ]]; then
+    ok 'pickup after configure selects the newest config'
+else
+    bad "pickup after configure: $pickup18"
+fi
+
+# 19) a configure log without EGS_HOME does not end the script silently
+tmp19=$(mktemp -d)
+mkdir -p "$tmp19/HEN_HOUSE/log" "$tmp19/HEN_HOUSE/specs"
+printf 'nothing useful\n' > "$tmp19/HEN_HOUSE/log/configure-test.log"
+printf 'no release line\n' > "$tmp19/HEN_HOUSE/specs/release.mk"
+log19=$(bash -c '
+    set -euo pipefail
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    source "'"$ROOT"'/scripts/lib/tarball.sh"
+    HEN_HOUSE="'"$tmp19"'/HEN_HOUSE"
+    eh="$(_egs_home_from_configure_logs)"
+    ver="$(_read_installed_release_version)"
+    echo "reached:[$eh][$ver]"
+' 2>&1 || true)
+rm -rf "$tmp19"
+if [[ "$log19" == "reached:[][no release line]" || "$log19" == "reached:[][]" ]]; then
+    ok 'missing EGS_HOME / EGS_RELEASE lines do not stop the script'
+else
+    bad "missing EGS_HOME / EGS_RELEASE lines: $log19"
+fi
+
+# 20) env --dry-run prints the shell setup without writing eb-env.sh
+tmp20=$(mktemp -d)
+mkdir -p "$tmp20/scripts" "$tmp20/HEN_HOUSE/specs" "$tmp20/egs_home"
+cp "$ROOT/eb-setup.sh" "$tmp20/"; cp -R "$ROOT/scripts/lib" "$tmp20/scripts/"
+printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$tmp20" > "$tmp20/HEN_HOUSE/specs/t.conf"
+env20=$(bash -c '
+    cd "'"$tmp20"'"
+    unset HEN_HOUSE
+    export EGS_CONFIG="'"$tmp20"'/HEN_HOUSE/specs/t.conf" EGS_HOME="'"$tmp20"'/egs_home/"
+    ./eb-setup.sh env --dry-run 2>&1
+    [[ -e eb-env.sh ]] && echo "written:yes" || echo "written:no"
+    ./eb-setup.sh env >/dev/null 2>&1
+    [[ -e eb-env.sh ]] && echo "saved:yes" || echo "saved:no"
+' 2>&1 || true)
+rm -rf "$tmp20"
+if echo "$env20" | grep -q '^written:no$' && echo "$env20" | grep -q '^saved:yes$' \
+    && echo "$env20" | grep -q 'export EGS_CONFIG='; then
+    ok 'env --dry-run does not write eb-env.sh'
+else
+    bad "env --dry-run: $env20"
 fi
 
 echo "---"
