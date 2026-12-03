@@ -290,6 +290,35 @@ export_egs_env() {
     [[ -n "$HEN_HOUSE" ]]            && export HEN_HOUSE="${HEN_HOUSE%/}/"
 }
 
+# EGSnrc v2026 links Fortran user codes against libegspp through EGSPP_LIB in
+# the config file. A config written by an older configure does not define it,
+# and e.g. dosrznrc then fails to link. Add the line configure would write.
+ensure_config_egspp_lib() {
+    local conf="${EGS_CONFIG_RESOLVED:-}" hh="${HEN_HOUSE%/}"
+    [[ -n "$conf" && -f "$conf" && -n "$hh" ]] || return 0
+    grep -Eq '^EGSPP_LIB[[:space:]]*=' "$conf" && return 0
+    # only needed once the makefiles use it
+    grep -q 'EGSPP_LIB' "$hh/makefiles/standard_makefile" 2>/dev/null || return 0
+    local cxx="$hh/specs/egspp_${MY_MACHINE}.conf"
+    if [[ -z "${MY_MACHINE:-}" || ! -f "$cxx" ]]; then
+        warn "$conf has no EGSPP_LIB and no egs++ config was found;"
+        warn "Fortran user codes (e.g. dosrznrc) will not link until configure is re-run"
+        return 0
+    fi
+    local line
+    line="EGSPP_LIB = $(_config_value lib_link1 "$cxx") $(_config_value link2_prefix "$cxx")egspp$(_config_value link2_suffix "$cxx")"
+    if (( DRY_RUN )); then
+        log "[dry-run] would add to $conf: $line"
+        return 0
+    fi
+    {
+        printf '\n# Added by eb-setup.sh: needed by EGSnrc v2026 to link Fortran user codes\n'
+        printf '# against libegspp (same definition as written by configure).\n'
+        printf '%s\n' "$line"
+    } >> "$conf"
+    log "added EGSPP_LIB to $conf (needed by EGSnrc v2026)"
+}
+
 preflight_tools() {
     need_cmd bash; need_cmd make; need_cmd rsync
     if (( FROM_TARBALL )); then return 0; fi

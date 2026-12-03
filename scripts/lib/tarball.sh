@@ -274,6 +274,7 @@ cmd_update_from_tarball() {
             "${HEN_HOUSE%/}/specs/release.mk"
         log "updated HEN_HOUSE/specs/release.mk from release tarball"
     fi
+    ensure_config_egspp_lib
     log "rebuilding egs++..."
     run make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse

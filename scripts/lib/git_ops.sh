@@ -169,6 +169,7 @@ cmd_update() {
         log "pulling egs_brachy submodule..."
         run git -C "$EB_SUBMODULE" pull origin main
     fi
+    ensure_config_egspp_lib
     log "rebuilding egs++..."
     run make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse

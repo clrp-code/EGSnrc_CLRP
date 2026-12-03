@@ -263,6 +263,31 @@ else
     bad "bootstrap install dry-run: $boot_install_out"
 fi
 
+# 17) update adds EGSPP_LIB to a pre-v2026 config, once, as configure writes it
+egspp_out=$(bash -c '
+    tmp=$(mktemp -d)
+    mkdir -p "$tmp/HEN_HOUSE/specs" "$tmp/HEN_HOUSE/makefiles"
+    printf "my_machine = old\nIAEA_LIB = -L\$(abs_dso) -liaea_phsp\n" > "$tmp/HEN_HOUSE/specs/old.conf"
+    printf "lib_link1 = -L\$(abs_dso) -Wl,-rpath,\$(abs_dso)\nlink2_prefix = -l\nlink2_suffix = \n" \
+        > "$tmp/HEN_HOUSE/specs/egspp_old.conf"
+    echo "... \$(EGSPP_LIB)" > "$tmp/HEN_HOUSE/makefiles/standard_makefile"
+    source "'"$ROOT"'/scripts/lib/common.sh"
+    HEN_HOUSE="$tmp/HEN_HOUSE"; MY_MACHINE=old
+    EGS_CONFIG_RESOLVED="$tmp/HEN_HOUSE/specs/old.conf"
+    DRY_RUN=1; ensure_config_egspp_lib >/dev/null
+    echo "dry:$(grep -c "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED")"
+    DRY_RUN=0; ensure_config_egspp_lib >/dev/null; ensure_config_egspp_lib >/dev/null
+    echo "n:$(grep -c "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED")"
+    grep "^EGSPP_LIB" "$EGS_CONFIG_RESOLVED"
+    rm -rf "$tmp"
+' 2>&1 || true)
+if echo "$egspp_out" | grep -q '^dry:0$' && echo "$egspp_out" | grep -q '^n:1$' \
+    && echo "$egspp_out" | grep -Fq 'EGSPP_LIB = -L$(abs_dso) -Wl,-rpath,$(abs_dso) -legspp'; then
+    ok 'update adds EGSPP_LIB to a pre-v2026 config'
+else
+    bad "ensure_config_egspp_lib: $egspp_out"
+fi
+
 echo "---"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))
