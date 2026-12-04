@@ -132,7 +132,52 @@ EGS_InternalSource::EGS_InternalSource(EGS_Input *input,
 	}
 }
 
+static bool EGS_INTERNAL_SOURCE_LOCAL inputSet = false;
+
 extern "C" {
+
+    static void setInputs() {
+        inputSet = true;
+
+        setBaseSourceInputs();
+
+        srcBlockInput->getSingleInput("library")->setValues({"egs_internal_source"});
+
+        // Format: name, isRequired, description, vector string of allowed values
+        srcBlockInput->addSingleInput("geometry", true, "The name of a predefined EGS_XYZGeometry in which particles are generated uniformly within the selected voxels.");
+        auto regPtr = srcBlockInput->addSingleInput("regions", false, "A list of the regions (voxels) of the geometry that emit particles. Use together with 'weights'.");
+        auto wgtPtr = srcBlockInput->addSingleInput("weights", false, "A list of relative emission probabilities, one for each entry of 'regions'.");
+        srcBlockInput->addSingleInput("activity file", false, "The path to a text file of 'region weight' pairs, used instead of the 'regions' and 'weights' inputs. Ignored if both of those are present.");
+        wgtPtr->addDependency(regPtr);
+    }
+
+    EGS_INTERNAL_SOURCE_EXPORT string getExample() {
+        string example;
+        example = {
+            R"(
+    # Example of egs_internal_source
+    #:start source:
+        name = my_source
+        library = egs_internal_source
+        charge = 0
+        geometry = my_xyz_geometry
+        regions = 0 1 2
+        weights = 1 2 1
+        :start spectrum:
+            type = monoenergetic
+            energy = 1
+        :stop spectrum:
+    :stop source:
+)"};
+        return example;
+    }
+
+    EGS_INTERNAL_SOURCE_EXPORT shared_ptr<EGS_BlockInput> getInputs() {
+        if (!inputSet) {
+            setInputs();
+        }
+        return srcBlockInput;
+    }
 
     EGS_INTERNAL_SOURCE_EXPORT EGS_BaseSource *createSource(EGS_Input *input,
             EGS_ObjectFactory *f) {

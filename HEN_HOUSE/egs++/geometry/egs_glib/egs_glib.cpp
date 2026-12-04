@@ -330,7 +330,17 @@ extern "C" {
         geomBlockInput->getSingleInput("library")->setValues({"egs_glib"});
 
         // Format: name, isRequired, description, vector string of allowed values
-        geomBlockInput->addSingleInput("include file", true, "The path to some geometry.");
+        auto typePtr = geomBlockInput->addSingleInput("type", false, "The type of external geometry: a geometry definition read from an include file, or an egsphant file. Defaults to external.", {"external", "egsphant"});
+
+        auto egsphantPtr = geomBlockInput->addSingleInput("egsphant file", true, "The path to an egsphant file (optionally gzipped, if egs_glib was compiled with gzip support).");
+        egsphantPtr->addDependency(typePtr, "egsphant");
+
+        auto densityPtr = geomBlockInput->addSingleInput("density file", false, "The path to a density file (e.g. a material.dat file) giving the default density of each medium of the egsphant. If omitted, default media densities are used.");
+        densityPtr->addDependency(typePtr, "egsphant");
+
+        // Not used for an egsphant geometry
+        auto includePtr = geomBlockInput->addSingleInput("include file", false, "The path to a file holding a 'geometry definition' input block. Required unless type = egsphant.");
+        includePtr->addDependency(egsphantPtr, "", true);
     }
 
     EGS_GLIB_EXPORT string getExample() {
@@ -342,6 +352,15 @@ extern "C" {
         name = my_glib
         library = egs_glib
         include file = /path to some external file/
+    :stop geometry:
+
+    # Example of egs_glib for an egsphant file
+    #:start geometry:
+        name = my_phantom
+        library = egs_glib
+        type = egsphant
+        egsphant file = /path to some file.egsphant/
+        density file = /path to some material.dat/
     :stop geometry:
 )"};
         return example;
