@@ -106,6 +106,12 @@ typedef string(*getExampleFunction)();
     string lib_prefix = "lib";
     string lib_suffix = ".so";
 #endif
+#ifdef __APPLE__
+    // On macOS the application libraries are built as .dylib
+    string app_lib_suffix = ".dylib";
+#else
+    string app_lib_suffix = lib_suffix;
+#endif
 
 static unsigned char standard_red[] = {
     255,   0,   0,   0, 255, 255, 128,   0,   0,   0, 128, 128, 191, 80,
@@ -564,7 +570,7 @@ GeometryViewControl::GeometryViewControl(QWidget *parent, const char *name)
 
     // Get a list of all the libraries in the bin directory for applications
     QDir binDirectory(lib_dir.c_str());
-    QStringList binLibraries = binDirectory.entryList(QStringList() << (lib_prefix + "*" + lib_suffix).c_str(), QDir::Files);
+    QStringList binLibraries = binDirectory.entryList(QStringList() << (lib_prefix + "*" + app_lib_suffix).c_str(), QDir::Files);
 
     // Get a list of all the libraries in the dso directory
     string dso_dir;
@@ -581,7 +587,13 @@ GeometryViewControl::GeometryViewControl(QWidget *parent, const char *name)
     QStringList libraries = directory.entryList(QStringList() << (lib_prefix+"*"+lib_suffix).c_str(), QDir::Files);
 
     // Create an examples drop down menu on the editor tab
+    // This menu bar is shown inside the tab. Create it as a non-native one
+    // from the start: on macOS a menu bar that is created native takes the
+    // place of the menu bar of the window, which is then not restored
+    bool noNativeMenuBar = QCoreApplication::testAttribute(Qt::AA_DontUseNativeMenuBar);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, true);
     QMenuBar *menuBar = new QMenuBar(tab);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, noNativeMenuBar);
     menuBar->setNativeMenuBar(false);
 
     QMenu *exampleMenu = new QMenu("Insert example ▸", menuBar);
@@ -611,10 +623,12 @@ GeometryViewControl::GeometryViewControl(QWidget *parent, const char *name)
 
         // Check if the application has the getAppSpecificInputs, and only add it to the drop-down menu if it does
         EGS_Library *app_lib = new EGS_Library(libName.toLatin1().data(), lib_dir.c_str());
-        if (!existingApp) {
-            existingApp = app_lib;
-        }
         if (app_lib->load()) {
+            // The inputs common to all applications are taken from the
+            // first application library that loads
+            if (!existingApp) {
+                existingApp = app_lib;
+            }
             getAppInputsFunction getAppInputs = (getAppInputsFunction) app_lib->resolve("getAppSpecificInputs");
 
             if (getAppInputs) {
@@ -712,12 +726,16 @@ GeometryViewControl::GeometryViewControl(QWidget *parent, const char *name)
         }
 
         // Add the denstiy correction files
+        // The media definition block is missing if the library does not
+        // provide the common inputs
         shared_ptr<EGS_BlockInput> mediaBlockInput = inputStruct->getBlockInput("media definition");
-        shared_ptr<EGS_BlockInput> mediumBlock = mediaBlockInput->getBlockInput("myMediumName");
+        shared_ptr<EGS_BlockInput> mediumBlock = mediaBlockInput ? mediaBlockInput->getBlockInput("myMediumName") : nullptr;
 
-        vector<string> densityCorrectionFiles = findDensityCorrectionInputs(hen_house);
+        if (mediumBlock) {
+            vector<string> densityCorrectionFiles = findDensityCorrectionInputs(hen_house);
 
-        mediumBlock->addSingleInput("density correction file", false, "", densityCorrectionFiles);
+            mediumBlock->addSingleInput("density correction file", false, "", densityCorrectionFiles);
+        }
 
         delete existingApp;
         existingApp = nullptr;

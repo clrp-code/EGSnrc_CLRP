@@ -1017,8 +1017,11 @@ extern "C" {
         auto volFilePtr = regionPtr->addSingleInput("volume correction file", false, "The path to a volume correction file to use instead of calculating volumes by sampling.");
         regionPtr->addSingleInput("density of random points (cm^-3)", false, "Sampling density for volume corrections. Defaults to 1e8.");
 
+        regionPtr->addSingleInput("superset", false, "Whether to register, before sampling, every base region that the box around the bounding shape touches. Used for EGS_XYZGeometry, EGS_RZ and EGS_cSpheres base geometries, and for any base geometry with at most 64 regions; the bounding shape must be a box, a cylinder or a sphere. Defaults to Yes.", {"Yes", "No"});
+
         auto shapePtr = regionPtr->addBlockInput("shape", false);
         setShapeInputs(shapePtr);
+        shapePtr->addSingleInput("shape volume", false, "The volume of the bounding shape, in cm^3. If given, it is used instead of the volume calculated from the shape inputs; it is needed for shapes other than a box, a cylinder, a sphere or a spherical shell.");
 
         addRngDefinitionBlock(regionPtr);
     }
