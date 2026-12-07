@@ -1,29 +1,44 @@
 # shellcheck shell=bash
 declare -a EB_STASH_REFS=()
 
-_git_has_tracked_changes() { git -C "$1" diff --quiet 2>/dev/null && git -C "$1" diff --cached --quiet 2>/dev/null; }
+# A submodule that sits on another commit than the one pinned is not a local
+# change: update puts it back on the pinned commit.
+_git_tracked_clean() {
+    git -C "$1" diff --quiet --ignore-submodules 2>/dev/null \
+        && git -C "$1" diff --cached --quiet --ignore-submodules 2>/dev/null
+}
 _git_has_untracked() { [[ -n "$(git -C "$1" ls-files --others --exclude-standard 2>/dev/null)" ]]; }
 
 _git_dirty_kind() {
-    local repo="$1" tracked=0
-    _git_has_tracked_changes "$repo" || tracked=1
-    if (( tracked )); then echo tracked
+    local repo="$1"
+    if ! _git_tracked_clean "$repo"; then echo tracked
     elif _git_has_untracked "$repo"; then echo untracked
     else echo clean; fi
 }
 
+# The repositories update works on: the EGSnrc_CLRP checkout and, once it is
+# initialized, the egs_brachy submodule. (In an empty submodule directory git
+# answers for the outer repository.)
+_git_update_repos() {
+    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "EGSnrc_CLRP:$REPO_ROOT"
+    fi
+    if [[ -n "$EB_SUBMODULE" && -e "$EB_SUBMODULE/.git" ]]; then
+        echo "egs_brachy:$EB_SUBMODULE"
+    fi
+}
+
 enforce_tier1_git_policy() {
-    local repo label kind
-    for entry in "EGSnrc:$REPO_ROOT" "egs_brachy:$EB_SUBMODULE"; do
+    local entry repo label kind
+    while IFS= read -r entry; do
+        [[ -n "$entry" ]] || continue
         label="${entry%%:*}"; repo="${entry#*:}"
-        [[ -n "$repo" ]] || continue
-        git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || continue
         kind="$(_git_dirty_kind "$repo")"
         [[ "$kind" == clean ]] && continue
         if [[ "$kind" == tracked ]]; then
             if (( STASH )); then continue; fi
-            git -C "$repo" status --short | sed 's/^/  /'
-            die "aborting: ${label} has tracked changes (try --stash)" 2
+            git -C "$repo" status --short --ignore-submodules | sed 's/^/  /'
+            die "aborting: ${label} has uncommitted changes in $repo (try --stash)" 2
         fi
         if [[ "$kind" == untracked ]]; then
             if (( STRICT )); then
@@ -32,29 +47,44 @@ enforce_tier1_git_policy() {
             fi
             warn "${label} has untracked files only (continuing)"
         fi
-    done
+    done < <(_git_update_repos)
 }
+
+_git_stash_top() { git -C "$1" rev-parse -q --verify refs/stash 2>/dev/null || true; }
 
 stash_git_repos() {
-    local repo msg="eb-setup-$(date +%Y%m%d-%H%M%S)"
+    local entry repo before msg
+    msg="eb-setup-$(date +%Y%m%d-%H%M%S)"
     EB_STASH_REFS=()
-    for repo in "$REPO_ROOT" "$EB_SUBMODULE"; do
-        [[ -n "$repo" ]] || continue
-        git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || continue
+    while IFS= read -r entry; do
+        [[ -n "$entry" ]] || continue
+        repo="${entry#*:}"
         [[ "$(_git_dirty_kind "$repo")" == clean ]] && continue
-        log "stashing $(basename "$repo")..."
+        log "stashing changes in ${entry%%:*}..."
         if (( DRY_RUN )); then run git -C "$repo" stash push -u -m "$msg"; continue; fi
-        if git -C "$repo" stash push -u -m "$msg" >/dev/null; then
+        before="$(_git_stash_top "$repo")"
+        git -C "$repo" stash push -u -m "$msg" >/dev/null \
+            || die "git stash failed in $repo"
+        # "git stash" succeeds without saving anything when there is nothing it
+        # can stash; only remember a stash that was really made
+        if [[ "$(_git_stash_top "$repo")" != "$before" ]]; then
             EB_STASH_REFS+=("$repo")
         fi
-    done
+    done < <(_git_update_repos)
 }
 
+# Give stashed changes back. Also runs from the EXIT handler, so that a failed
+# or cancelled update does not leave them in the stash; it must not exit.
 pop_git_stashes() {
-    local repo
-    for (( i=${#EB_STASH_REFS[@]}-1; i>=0; i-- )); do
+    local repo i n=${#EB_STASH_REFS[@]}
+    (( n > 0 )) || return 0
+    for (( i=n-1; i>=0; i-- )); do
         repo="${EB_STASH_REFS[$i]}"
-        log "restoring stash in $(basename "$repo")..."
-        run git -C "$repo" stash pop || die "stash pop failed in $repo — see: git -C \"$repo\" stash list"
+        log "restoring stashed changes in $(basename "$repo")..."
+        if ! git -C "$repo" stash pop >/dev/null 2>&1; then
+            warn "could not restore your stashed changes in $repo"
+            warn "they are still in the stash; see:  git -C \"$repo\" stash list"
+        fi
     done
+    EB_STASH_REFS=()
 }

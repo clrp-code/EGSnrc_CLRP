@@ -28,7 +28,7 @@ Examples:
   $(basename "$0") 1.0.0-alpha.1
   ./scripts/build-test-tarballs.sh   # alpha.1 + alpha.2 for install/update tests
 
-Run from feature/eb-setup with submodules initialized:
+Run with submodules initialized:
   git submodule update --init --recursive
 EOF
 }
@@ -55,9 +55,13 @@ if git -C "$EB_SUB" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     EB_HASH="$(git -C "$EB_SUB" rev-parse --short=7 HEAD)"
 fi
 
+# start from an empty staging directory: files left by an earlier build would
+# otherwise end up in this tarball
+rm -rf "$STAGING"
 mkdir -p "$STAGING"
 rsync -a \
     --exclude='.git/' \
+    --exclude='.eb-setup/' \
     --exclude='.github/' \
     --exclude='.cursor/' \
     --exclude='dist/' \

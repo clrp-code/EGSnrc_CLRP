@@ -23,4 +23,6 @@ echo "Test tarballs:"
 ls -lh "${ROOT}/dist/"EGSnrc_CLRP-egs_brachy-1.0.0-alpha.*.tar.gz \
        "${ROOT}/dist/"EGSnrc_CLRP-eb-setup-1.0.0-alpha.*.tar.gz 2>/dev/null || true
 echo
-echo "Next: see docs/eb-setup-testing.md § Tarball testing walkthrough"
+echo "Next: extract an eb-setup tarball and run, e.g.:"
+echo "  ./eb-setup.sh install --from-tarball ${ROOT}/dist/EGSnrc_CLRP-egs_brachy-1.0.0-alpha.1.tar.gz"
+echo "  ./eb-setup.sh update  --from-tarball ${ROOT}/dist/EGSnrc_CLRP-egs_brachy-1.0.0-alpha.2.tar.gz"

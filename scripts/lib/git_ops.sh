@@ -3,7 +3,6 @@ run_egsnrc_configure() {
     local cfg_dir="${HEN_HOUSE%/}/scripts"
     local script=configure
     (( NON_INTERACTIVE )) && script=configure.expect
-    [[ -f "$cfg_dir/$script" ]] || die "not found: $cfg_dir/$script"
     # configure sets my_dir=$(pwd)/$(dirname $0). Must invoke as ./configure
     # from scripts/ in this shell — bash -c 'exec ./configure' leaves $0 absolute on macOS.
     if (( DRY_RUN )); then
@@ -11,6 +10,7 @@ run_egsnrc_configure() {
             "$cfg_dir" "$script"
         return 0
     fi
+    [[ -f "$cfg_dir/$script" ]] || die "not found: $cfg_dir/$script"
     local cfg_status=0
     (
         unset HEN_HOUSE EGS_HOME EGS_CONFIG
@@ -28,27 +28,42 @@ _git_checkout_and_submodule() {
     local cur_branch="$(_git_branch "$REPO_ROOT")"
     if [[ "$cur_branch" == "egs_brachy" ]]; then
         log "on egs_brachy branch"
-    elif [[ -f "$REPO_ROOT/eb-setup.sh" ]]; then
-        warn "staying on branch $cur_branch (eb-setup testing branch)"
     else
-        log "checking out egs_brachy branch..."
-        run git -C "$REPO_ROOT" checkout egs_brachy
+        log "staying on branch $cur_branch (releases are made from egs_brachy)"
     fi
     log "initializing egs_brachy submodule..."
     run git -C "$REPO_ROOT" submodule update --init --recursive
+}
+
+# Point this run at the tree install is creating (before it is configured).
+_set_install_target() {
+    EB_TARGET_ROOT="${1%/}"
+    REPO_ROOT="$EB_TARGET_ROOT"
+    HEN_HOUSE="$EB_TARGET_ROOT/HEN_HOUSE"
+    EB_SUBMODULE="$HEN_HOUSE/user_codes/egs_brachy"
+}
+
+# An install tree that configure has completed for.
+_install_dest_configured() {
+    [[ -d "$1/HEN_HOUSE/specs" ]] || return 1
+    [[ -n "$(_newest_config_in "$1/HEN_HOUSE/specs" "$1/HEN_HOUSE")" ]]
 }
 
 _cmd_install_from_tarball_file() {
     local dest
     dest="$(eb_install_dest)"
     if install_dest_taken "$dest"; then
-        die "install dir already exists: $dest (use: eb-setup.sh update)"
+        if _install_dest_configured "$dest"; then
+            die "already installed in $dest (use: eb-setup.sh update --from-tarball PATH)"
+        fi
+        # an earlier install stopped before configure finished: carry on
+        log "found an unfinished install in $dest — unpacking again and continuing"
     fi
     check_mortran_path_lengths_for "$dest"
     tarball_require_path
     tarball_extract_install_dir "$TARBALL_PATH" "$dest"
-    trap tarball_cleanup_temp EXIT
-    if is_eb_setup_bootstrap_tree; then
+    _set_install_target "$dest"
+    if is_eb_setup_bootstrap_tree_at "$EB_ROOT" && (( ! DRY_RUN )); then
         write_install_root "$dest"
     fi
 }
@@ -63,21 +78,16 @@ _cmd_install_bootstrap() {
     if (( INSTALL_GIT )); then
         log "cloning CLRP fork to $dest..."
         run git clone https://github.com/clrp-code/EGSnrc_CLRP.git "$dest"
-        REPO_ROOT="$dest"
-        HEN_HOUSE="${dest%/}/HEN_HOUSE"
-        EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
+        _set_install_target "$dest"
         _git_checkout_and_submodule
     else
         log "bootstrap installer — fetching release to $dest"
         tarball_download_release \
             || die "could not download release (network? use: install --from-tarball PATH)"
         tarball_extract_install_dir "$TARBALL_PATH" "$dest"
-        trap tarball_cleanup_temp EXIT
     fi
-    write_install_root "$dest"
-    REPO_ROOT="$dest"
-    HEN_HOUSE="${dest%/}/HEN_HOUSE"
-    EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
+    (( DRY_RUN )) || write_install_root "$dest"
+    _set_install_target "$dest"
     if [[ "$bootstrap_root" != "$REPO_ROOT" ]]; then
         log "for day-to-day use:  cd $REPO_ROOT && source ./eb-env.sh"
     fi
@@ -99,9 +109,7 @@ _cmd_install_release_inplace() {
         log "installing release tree to $dest"
         check_mortran_path_lengths_for "$dest"
         run rsync -a "${REPO_ROOT%/}/" "${dest%/}/"
-        REPO_ROOT="$dest"
-        HEN_HOUSE="${dest%/}/HEN_HOUSE"
-        EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
+        _set_install_target "$dest"
         log "for day-to-day use:  cd $REPO_ROOT && source ./eb-env.sh"
     fi
     check_mortran_path_lengths
@@ -116,9 +124,7 @@ _cmd_install_git_clone() {
     check_mortran_path_lengths_for "$dest"
     log "cloning CLRP fork to $dest..."
     run git clone https://github.com/clrp-code/EGSnrc_CLRP.git "$dest"
-    REPO_ROOT="$dest"
-    HEN_HOUSE="${dest%/}/HEN_HOUSE"
-    EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
+    _set_install_target "$dest"
     _git_checkout_and_submodule
 }
 
@@ -128,16 +134,67 @@ _cmd_install_git_tree() {
 }
 
 _cmd_install_finish() {
+    # look again: the install step above may have chosen or created the tree
+    resolve_paths
     if [[ -z "$EGS_CONFIG_RESOLVED" ]]; then
-        log "configure EGSnrc (interactive)..."
+        log "configure EGSnrc$( (( NON_INTERACTIVE )) || echo ' (interactive)')..."
         run_egsnrc_configure
+        if (( DRY_RUN )); then
+            log "dry-run complete (configure, sync and the egs_brachy build were not run)"
+            return 0
+        fi
         pickup_egsnrc_env_after_configure
         export_egs_env
         log "configure complete — continuing with sync"
+    else
+        log "already configured: $EGS_CONFIG_RESOLVED"
     fi
     cmd_sync
+    tarball_prune_downloads
     emit_shell_setup
     log "install complete"
+}
+
+# Remote of the EGSnrc_CLRP checkout that points to the CLRP repository.
+_git_release_remote() {
+    local r
+    for r in origin clrp $(git -C "$REPO_ROOT" remote 2>/dev/null); do
+        if _is_clrp_remote "$(git -C "$REPO_ROOT" remote get-url "$r" 2>/dev/null || true)"; then
+            echo "$r"; return 0
+        fi
+    done
+    return 1
+}
+
+_git_pull_release_branch() {
+    local br remote
+    br="$(_git_branch "$REPO_ROOT")"
+    if [[ "$br" != egs_brachy ]]; then
+        warn "EGSnrc_CLRP is on '$br', not on the egs_brachy branch: not pulling"
+        warn "(rebuilding and syncing the current checkout)"
+        return 0
+    fi
+    remote="$(_git_release_remote)" \
+        || die "no git remote in $REPO_ROOT points to EGSnrc_CLRP — cannot pull"
+    log "pulling EGSnrc_CLRP (egs_brachy branch from $remote)..."
+    run git -C "$REPO_ROOT" pull --ff-only "$remote" egs_brachy \
+        || die "git pull failed in $REPO_ROOT — nothing was rebuilt. Fix it by hand (git -C \"$REPO_ROOT\" status), then run update again"
+}
+
+# Put the egs_brachy submodule on the commit EGSnrc_CLRP pins: that is the
+# version a release is made of. A submodule left on a branch by its user is a
+# development checkout and is not moved.
+_git_update_submodule() {
+    local sb=""
+    if [[ -e "$EB_SUBMODULE/.git" ]]; then sb="$(_git_branch "$EB_SUBMODULE")"; fi
+    if [[ -n "$sb" && "$sb" != HEAD && "$sb" != unknown ]]; then
+        warn "the egs_brachy submodule is on branch '$sb': leaving it there"
+        warn "(to build the version EGSnrc_CLRP pins: git -C \"$REPO_ROOT\" submodule update)"
+        return 0
+    fi
+    log "checking out the egs_brachy version pinned by EGSnrc_CLRP..."
+    run git -C "$REPO_ROOT" submodule update --init --recursive \
+        || die "git submodule update failed in $REPO_ROOT — nothing was rebuilt"
 }
 
 cmd_update() {
@@ -151,7 +208,6 @@ cmd_update() {
     fi
     if is_release_install_tree; then
         if tarball_download_release; then
-            FROM_TARBALL=1
             cmd_update_from_tarball
         else
             log "update complete (no newer release)"
@@ -159,25 +215,29 @@ cmd_update() {
         return
     fi
     [[ -n "$REPO_ROOT" ]] || die "cannot find EGSnrc repo root"
-    if (( STASH )); then stash_git_repos; fi
+    [[ -n "$EGS_CONFIG_RESOLVED" ]] \
+        || die "this tree is not configured yet — run: eb-setup.sh install"
     enforce_tier1_git_policy
-    log "pulling EGSnrc (egs_brachy branch)..."
-    run git -C "$REPO_ROOT" pull origin egs_brachy || \
-        run git -C "$REPO_ROOT" pull clrp egs_brachy || \
-        warn "could not pull egs_brachy — on branch $(_git_branch "$REPO_ROOT")?"
-    if [[ -d "$EB_SUBMODULE/.git" || -f "$EB_SUBMODULE/.git" ]]; then
-        log "pulling egs_brachy submodule..."
-        run git -C "$EB_SUBMODULE" pull origin main
-    fi
+    # stashed changes are given back by the EXIT handler, also when a step fails
+    if (( STASH )); then stash_git_repos; fi
+    _git_pull_release_branch
+    _git_update_submodule
     ensure_config_egspp_lib
+    # build with this tree's config, whatever the calling shell has set
+    export_egs_env
     log "rebuilding egs++..."
     run make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse
+    if (( DRY_RUN )); then
+        log "dry-run complete (skipped make)"
+        return 0
+    fi
     ensure_egs_home_bin
-    export_egs_env
+    log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
-    if (( STASH )); then pop_git_stashes; fi
+    pop_git_stashes
     log "update complete"
+    note_rebuild_other_codes
     emit_shell_setup
 }
 

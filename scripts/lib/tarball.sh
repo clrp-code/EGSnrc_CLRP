@@ -1,12 +1,22 @@
 # shellcheck shell=bash
 # Release tarball install/update (no git). See .github/workflows/release-tarball.yml.
 
+# Set when this run downloaded the tarball itself (as opposed to --from-tarball).
+TARBALL_DOWNLOADED=0
+TARBALL_SHA256=""
+
 # Slim bootstrap tree: eb-setup.sh + scripts only (no HEN_HOUSE).
 is_eb_setup_bootstrap_tree() {
     [[ -n "${REPO_ROOT:-}" ]] || return 1
     [[ -f "$REPO_ROOT/eb-setup.sh" ]] || return 1
     [[ -d "$REPO_ROOT/scripts/lib" ]] || return 1
     [[ ! -f "$REPO_ROOT/HEN_HOUSE/specs/unix.spec" ]] || return 1
+}
+
+# Same test for a given directory.
+is_eb_setup_bootstrap_tree_at() {
+    [[ -n "${1:-}" && -f "$1/eb-setup.sh" && -d "$1/scripts/lib" \
+        && ! -f "$1/HEN_HOUSE/specs/unix.spec" ]]
 }
 
 # End-user release tree: extracted tarball with eb-setup.sh, no .git at repo root.
@@ -49,7 +59,7 @@ _tarball_cache_root() {
     local root=""
     root="$(resolve_install_root 2>/dev/null || true)"
     [[ -n "$root" ]] && { echo "$root"; return 0; }
-    if is_eb_setup_bootstrap_tree; then
+    if is_eb_setup_bootstrap_tree_at "${EB_ROOT:-}"; then
         echo "${EB_ROOT}"
         return 0
     fi
@@ -83,8 +93,10 @@ def asset_url(release):
             continue
         m = pattern.match(name)
         if m:
-            return asset.get("browser_download_url") or "", m.group(1)
-    return "", ""
+            digest = asset.get("digest") or ""
+            sha = digest[len("sha256:"):] if digest.startswith("sha256:") else ""
+            return asset.get("browser_download_url") or "", m.group(1), sha
+    return "", "", ""
 
 if tag:
     want = tag if tag.startswith("egs_brachy-") else f"egs_brachy-{tag}"
@@ -92,20 +104,22 @@ if tag:
         if rel.get("draft"):
             continue
         if rel.get("tag_name") == want:
-            url, ver = asset_url(rel)
+            url, ver, sha = asset_url(rel)
             if url:
                 print(url)
                 print(ver)
+                print(sha)
                 sys.exit(0)
     sys.exit(1)
 
 for rel in data if isinstance(data, list) else []:
     if rel.get("draft"):
         continue
-    url, ver = asset_url(rel)
+    url, ver, sha = asset_url(rel)
     if url:
         print(url)
         print(ver)
+        print(sha)
         sys.exit(0)
 sys.exit(1)
 PY
@@ -127,14 +141,33 @@ tarball_fetch_release_info() {
     fi
     pick_out="$(printf '%s' "$api_out" | _tarball_pick_asset_url "$repo" "$tag")" \
         || die "no end-user tarball asset on GitHub release (expected EGSnrc_CLRP-egs_brachy-*.tar.gz)"
-    url="$(sed -n '1p' <<<"$pick_out")"
-    version="$(sed -n '2p' <<<"$pick_out")"
-    printf '%s\n%s\n' "$url" "$version"
+    # three lines: URL, version, SHA-256 (empty when GitHub does not report one)
+    printf '%s\n' "$pick_out"
+}
+
+# SHA-256 of a file; empty when no tool for it is installed.
+_sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+
+# Is this file a complete download? Checked against the SHA-256 GitHub reports
+# for the release asset when there is one, else that it is a readable archive.
+_tarball_file_ok() {
+    local file="$1" want="${2:-}" got=""
+    [[ -s "$file" ]] || return 1
+    if [[ -n "$want" ]]; then
+        got="$(_sha256_of "$file")"
+        if [[ -n "$got" ]]; then [[ "$got" == "$want" ]]; return; fi
+    fi
+    gzip -t "$file" 2>/dev/null
 }
 
 # Download latest (or EB_RELEASE_TAG / EB_RELEASE_URL) end-user tarball. Returns 1 if already current.
 tarball_download_release() {
-    local url version dest cache_dir fname installed info
+    local url version dest cache_dir fname installed info sha=""
+    local -a curl_opts=(-fsSL)
     if [[ -n "${EB_RELEASE_URL:-}" ]]; then
         url="$EB_RELEASE_URL"
         version="$(basename "$url" .tar.gz | sed 's/^EGSnrc_CLRP-egs_brachy-//')"
@@ -142,6 +175,7 @@ tarball_download_release() {
         info="$(tarball_fetch_release_info)"
         url="$(sed -n '1p' <<<"$info")"
         version="$(sed -n '2p' <<<"$info")"
+        sha="$(sed -n '3p' <<<"$info")"
     fi
     installed="$(_read_installed_release_version)"
     if [[ -n "$installed" && "$installed" == "$version" ]]; then
@@ -149,18 +183,54 @@ tarball_download_release() {
         return 1
     fi
     cache_dir="$(_tarball_cache_root)/.eb-setup/cache"
-    mkdir -p "$cache_dir"
     fname="EGSnrc_CLRP-egs_brachy-${version}.tar.gz"
     dest="$cache_dir/$fname"
-    log "downloading release ${version}..."
+    TARBALL_PATH="$dest"
+    TARBALL_SHA256="$sha"
+    FROM_TARBALL=1
     if (( DRY_RUN )); then
-        printf 'eb-setup: [dry-run] curl -fsSL -o %q %q\n' "$dest" "$url"
-        TARBALL_PATH="$dest"
+        log "downloading release ${version}..."
+        printf 'eb-setup: [dry-run] curl -fL -o %q %q\n' "$dest" "$url"
         return 0
     fi
-    run curl -fsSL -o "$dest" "$url"
-    TARBALL_PATH="$dest"
-    log "saved $dest"
+    mkdir -p "$cache_dir"
+    TARBALL_DOWNLOADED=1
+    # left over from a run that stopped after the download: use it if complete
+    if _tarball_file_ok "$dest" "$sha"; then
+        log "using release ${version} downloaded earlier ($dest)"
+        return 0
+    fi
+    log "downloading release ${version}..."
+    # show progress when someone is watching
+    if [[ -t 2 ]]; then curl_opts=(-fL --progress-bar); fi
+    rm -f "$dest" "$dest.part"
+    curl "${curl_opts[@]}" -o "$dest.part" "$url" \
+        || { rm -f "$dest.part"; die "download failed: $url (network? use --from-tarball PATH)"; }
+    if ! _tarball_file_ok "$dest.part" "$sha"; then
+        rm -f "$dest.part"
+        if [[ -n "$sha" ]]; then
+            die "downloaded file does not match the SHA-256 published for release ${version} — try again"
+        fi
+        die "downloaded file is not a readable .tar.gz archive: $url"
+    fi
+    mv "$dest.part" "$dest"
+    if [[ -n "$sha" && -n "$(_sha256_of "$dest")" ]]; then
+        log "saved $dest (SHA-256 verified)"
+    else
+        log "saved $dest"
+    fi
+}
+
+# Once an install or update has succeeded, the downloaded tarballs are of no
+# further use. Never touches a file given with --from-tarball.
+tarball_prune_downloads() {
+    (( TARBALL_DOWNLOADED )) && (( ! DRY_RUN )) || return 0
+    local cache_dir
+    cache_dir="$(dirname "$TARBALL_PATH")"
+    [[ "$cache_dir" == */.eb-setup/cache ]] || return 0
+    rm -f "$cache_dir"/EGSnrc_CLRP-egs_brachy-*.tar.gz "$cache_dir"/EGSnrc_CLRP-egs_brachy-*.tar.gz.part
+    rmdir "$cache_dir" 2>/dev/null || true
+    TARBALL_DOWNLOADED=0
 }
 
 tarball_require_path() {
@@ -193,15 +263,17 @@ tarball_find_payload_root() {
 tarball_extract_to_temp() {
     local archive="$1" tmp
     need_cmd tar
-    tmp="$(mktemp -d "${TMPDIR:-/tmp}/eb-setup-tarball.XXXXXX")"
-    TARBALL_TMPDIR="$tmp"
     TARBALL_PAYLOAD_ROOT=""
     log "extracting $(basename "$archive")..."
     if (( DRY_RUN )); then
+        # nothing is created in a dry run, not even the temporary directory
+        tmp="${TMPDIR:-/tmp}/eb-setup-tarball.XXXXXX"
         printf 'eb-setup: [dry-run] tar -xzf %q -C %q\n' "$archive" "$tmp"
         TARBALL_PAYLOAD_ROOT="$tmp/${EB_INSTALL_TREE_NAME:-EGSnrc_CLRP}"
         return 0
     fi
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/eb-setup-tarball.XXXXXX")"
+    TARBALL_TMPDIR="$tmp"
     run tar -xzf "$archive" -C "$tmp"
     TARBALL_PAYLOAD_ROOT="$(tarball_find_payload_root "$tmp")" \
         || die "tarball does not look like an EGSnrc_CLRP release (missing HEN_HOUSE/specs/unix.spec)"
@@ -214,25 +286,33 @@ tarball_cleanup_temp() {
     TARBALL_TMPDIR=""
 }
 
-# Rsync release tree into an existing install, keeping configure/build artifacts.
+# Merge the release tree into an existing install, keeping what configure and
+# the builds made. Files are compared by content and replaced files get the
+# current time, so make rebuilds what changed: the files in a tarball carry the
+# time of the release, which can be older than the user's last build.
 tarball_apply_to_repo() {
     local src="${TARBALL_PAYLOAD_ROOT:?}/" dst="${REPO_ROOT:?}/"
-    local -a opts=(-a)
-    (( DRY_RUN )) && opts+=(-n -i)
+    local -a opts=(-rlpgoD --checksum)
     log "merging release into $REPO_ROOT..."
-    run rsync "${opts[@]}" \
+    if (( DRY_RUN )); then
+        log "[dry-run] would merge $(basename "${TARBALL_PATH:-the tarball}") into $REPO_ROOT (keeping egs_home/, builds and configs)"
+        return 0
+    fi
+    # Config files (*.conf) in specs/ are the user's, written by configure:
+    # never replace one. Everything else in specs/ is updated like any source.
+    rsync "${opts[@]}" \
         --exclude='egs_home/' \
         --exclude='eb-env.sh' \
+        --exclude='.eb-setup/' \
         --exclude='HEN_HOUSE/lib/' \
         --exclude='HEN_HOUSE/bin/' \
         --exclude='HEN_HOUSE/log/' \
         --exclude='HEN_HOUSE/egs++/dso/' \
-        --exclude='HEN_HOUSE/specs/' \
+        --exclude='HEN_HOUSE/specs/*.conf' \
         "$src" "$dst"
-    # Add new spec templates only; never overwrite user *.conf from configure.
-    if [[ -d "$src/HEN_HOUSE/specs" ]]; then
-        run rsync "${opts[@]}" --ignore-existing \
-            "$src/HEN_HOUSE/specs/" "${dst}HEN_HOUSE/specs/"
+    if [[ -d "${src}HEN_HOUSE/specs" ]]; then
+        rsync "${opts[@]}" --ignore-existing --include='*.conf' --exclude='*' \
+            "${src}HEN_HOUSE/specs/" "${dst}HEN_HOUSE/specs/"
     fi
 }
 
@@ -246,6 +326,8 @@ tarball_extract_install_dir() {
     fi
     mkdir -p "$dest"
     run rsync -a "${TARBALL_PAYLOAD_ROOT}/" "$dest/"
+    # the tree is in place: the extracted copy is not needed any more
+    tarball_cleanup_temp
     REPO_ROOT="$dest"
     HEN_HOUSE="${dest%/}/HEN_HOUSE"
     EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
@@ -254,7 +336,7 @@ tarball_extract_install_dir() {
 cmd_update_from_tarball() {
     tarball_require_path
     [[ -n "$EGS_CONFIG_RESOLVED" && -f "$EGS_CONFIG_RESOLVED" ]] \
-        || die "EGS_CONFIG must be set for tarball update"
+        || die "this tree is not configured yet — run: eb-setup.sh install"
     [[ -n "$HEN_HOUSE" && -d "$HEN_HOUSE" ]] || die "HEN_HOUSE not found"
     if [[ -e "$REPO_ROOT/.git" ]]; then
         die "git checkout detected — use: eb-setup.sh update (without --from-tarball)"
@@ -263,7 +345,6 @@ cmd_update_from_tarball() {
         warn "--stash/--strict apply to git updates only; ignored for --from-tarball"
     fi
     tarball_extract_to_temp "$TARBALL_PATH"
-    trap tarball_cleanup_temp EXIT
     tarball_apply_to_repo
     if (( DRY_RUN )); then
         log "dry-run complete (skipped egs++ rebuild and sync)"
@@ -275,13 +356,18 @@ cmd_update_from_tarball() {
             "${HEN_HOUSE%/}/specs/release.mk"
         log "updated HEN_HOUSE/specs/release.mk from release tarball"
     fi
+    tarball_cleanup_temp
     ensure_config_egspp_lib
+    # build with this tree's config, whatever the calling shell has set
+    export_egs_env
     log "rebuilding egs++..."
     run make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse
     ensure_egs_home_bin
-    export_egs_env
+    log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
+    tarball_prune_downloads
     log "tarball update complete"
+    note_rebuild_other_codes
     emit_shell_setup
 }

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Quick regression checks for eb-setup.sh — run before pushing feature/eb-setup.
+# Regression checks for eb-setup.sh — run before pushing changes to it.
+# Works on throw-away trees under a temporary directory; needs no installation.
 set -euo pipefail
+
+# the tests must not depend on the EGSnrc set up in the calling shell
+unset EGS_CONFIG EGS_HOME HEN_HOUSE
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -68,25 +72,30 @@ else
     bad "tarball_extract_install_dir: $tar_out"
 fi
 
-# 6) configure log EGS_HOME wins over a conflicting --egs-home
-resolve_out=$(bash -c '
-    source "'"$ROOT"'/scripts/lib/common.sh"
-    export EGS_CONFIG="'"$HOME"'/scratch/tarball-test/eb-release/HEN_HOUSE/specs/tarball.conf"
-    EGS_HOME_OVERRIDE="/tmp/eb-setup-wrong-egs_home"
-    resolve_paths
-    echo "$EGS_HOME_RESOLVED"
-' 2>&1)
-if [[ -f "$HOME/scratch/tarball-test/eb-release/HEN_HOUSE/log/configure-tarball-marc.log" ]]; then
-    log_home=$(grep -E '^EGS_HOME:[[:space:]]+' \
-        "$HOME/scratch/tarball-test/eb-release/HEN_HOUSE/log/configure-tarball-marc.log" \
-        | head -1 | sed -E 's/^EGS_HOME:[[:space:]]+//;s/[[:space:]]+$//')
-    if [[ -n "$log_home" && "$resolve_out" == "${log_home%/}/" ]]; then
-        ok 'resolve_paths prefers finalize log over --egs-home'
-    else
-        bad "resolve_paths should use configure log ($log_home), got: $resolve_out"
-    fi
+# 6) EGS_HOME: --egs-home, then the newest configure log (not the first by name)
+tmp6=$(mktemp -d)
+mkdir -p "$tmp6/scripts" "$tmp6/HEN_HOUSE/specs" "$tmp6/HEN_HOUSE/log"
+cp "$ROOT/eb-setup.sh" "$tmp6/"; cp -R "$ROOT/scripts/lib" "$tmp6/scripts/"
+printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$tmp6" > "$tmp6/HEN_HOUSE/specs/t.conf"
+printf 'EGS_HOME:      /old/egs_home/\n' > "$tmp6/HEN_HOUSE/log/configure-a.log"
+printf 'EGS_HOME:      /new/egs_home/\n' > "$tmp6/HEN_HOUSE/log/configure-b.log"
+touch -t 202001010000 "$tmp6/HEN_HOUSE/log/configure-b.log"
+touch -t 202201010000 "$tmp6/HEN_HOUSE/log/configure-a.log"
+resolve6=$(bash -c '
+    set -euo pipefail
+    source "'"$tmp6"'/scripts/lib/common.sh"
+    resolve_paths; echo "log:$EGS_HOME_RESOLVED"
+    touch -t 202301010000 "'"$tmp6"'/HEN_HOUSE/log/configure-b.log"
+    resolve_paths; echo "newest:$EGS_HOME_RESOLVED"
+    EGS_HOME_OVERRIDE=/explicit/home; resolve_paths; echo "option:$EGS_HOME_RESOLVED"
+' 2>&1 || true)
+rm -rf "$tmp6"
+if echo "$resolve6" | grep -q '^log:/old/egs_home/$' \
+    && echo "$resolve6" | grep -q '^newest:/new/egs_home/$' \
+    && echo "$resolve6" | grep -q '^option:/explicit/home/$'; then
+    ok 'EGS_HOME comes from --egs-home, else from the newest configure log'
 else
-    ok 'resolve_paths configure-log test skipped (no tarball install)'
+    bad "EGS_HOME resolution: $resolve6"
 fi
 
 # 7) pickup after configure (uses scratch install if present)
@@ -111,10 +120,8 @@ env_out=$(bash -c '
     mkdir -p "$tmp/HEN_HOUSE/scripts" "$tmp/HEN_HOUSE/specs"
     printf "my_machine = linux\nHEN_HOUSE = %s/HEN_HOUSE\n" "$tmp" > "$tmp/HEN_HOUSE/specs/test.conf"
     source "'"$ROOT"'/scripts/lib/common.sh"
-    REPO_ROOT="$tmp"
-    HEN_HOUSE="$tmp/HEN_HOUSE"
-    EGS_CONFIG_RESOLVED="$tmp/HEN_HOUSE/specs/test.conf"
-    EGS_HOME_RESOLVED="'"$HOME"'/scratch/egs_home/"
+    EB_TARGET_ROOT="$tmp"
+    EGS_HOME_OVERRIDE="'"$HOME"'/scratch/egs_home/"
     emit_shell_setup >/dev/null
     cat "$tmp/eb-env.sh"
 ' 2>&1)
@@ -235,7 +242,8 @@ if [[ -x "$ROOT/scripts/build-eb-setup-tarball.sh" ]]; then
     # pipefail, grep exits at the first match and tar can be killed while it
     # is still writing, which fails the test at random.
     eb_list="$(tar -tzf "$ROOT/dist/EGSnrc_CLRP-eb-setup-9.9.9-eb-test.tar.gz" 2>/dev/null || true)"
-    if [[ "$eb_list" == *"/eb-setup.sh"* && "$eb_list" == *"/scripts/lib/tarball.sh"* ]]; then
+    if [[ "$eb_list" == *"/eb-setup.sh"* && "$eb_list" == *"/scripts/lib/tarball.sh"* \
+        && "$eb_list" == *"/.eb-setup-version"* ]]; then
         ok 'build-eb-setup-tarball.sh packs eb-setup.sh + scripts'
     else
         bad "build-eb-setup-tarball.sh: $eb_out"
@@ -254,12 +262,16 @@ cp -R "$ROOT/scripts" "$boot16/"
 boot_install_out=$(bash -c '
     cd "'"$boot16"'"
     unset EGS_CONFIG HEN_HOUSE EGS_HOME
-    DRY_RUN=1 EB_RELEASE_URL=https://example/fake/EGSnrc_CLRP-egs_brachy-9.9.9.tar.gz \
-        ./eb-setup.sh install 2>&1
+    export HOME="'"$boot16"'/home" EB_MAX_REPO_ROOT_LEN=500
+    EB_RELEASE_URL=https://example/fake/EGSnrc_CLRP-egs_brachy-9.9.9.tar.gz \
+        ./eb-setup.sh install --dry-run 2>&1
+    echo "left: $(ls -A "'"$boot16"'" | tr "\n" " ")"
 ' 2>&1 || true)
 rm -rf "$boot16"
 if echo "$boot_install_out" | grep -q 'bootstrap installer' \
-    && echo "$boot_install_out" | grep -q "${HOME}/EGSnrc_CLRP"; then
+    && echo "$boot_install_out" | grep -q "/home/EGSnrc_CLRP" \
+    && echo "$boot_install_out" | grep -q 'dry-run complete' \
+    && echo "$boot_install_out" | grep -q '^left: eb-setup.sh scripts $'; then
     ok 'bootstrap install dry-run targets ~/EGSnrc_CLRP'
 else
     bad "bootstrap install dry-run: $boot_install_out"
@@ -353,6 +365,273 @@ if echo "$env20" | grep -q '^written:no$' && echo "$env20" | grep -q '^saved:yes
     ok 'env --dry-run does not write eb-env.sh'
 else
     bad "env --dry-run: $env20"
+fi
+
+# --- helpers for the tests below: throw-away trees --------------------------
+
+# make_fake_tree DIR: the smallest tree eb-setup.sh takes for a configured
+# EGSnrc_CLRP release tree (config "t", stand-in makefiles).
+make_fake_tree() {
+    local d="$1"
+    mkdir -p "$d/scripts" "$d/HEN_HOUSE/specs" "$d/HEN_HOUSE/egs++" "$d/HEN_HOUSE/makefiles" \
+        "$d/HEN_HOUSE/user_codes/egs_brachy/egs_brachy" "$d/egs_home"
+    cp "$ROOT/eb-setup.sh" "$d/"; cp -R "$ROOT/scripts/lib" "$d/scripts/"
+    touch "$d/HEN_HOUSE/specs/unix.spec" "$d/HEN_HOUSE/makefiles/standard_makefile"
+    printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$d" > "$d/HEN_HOUSE/specs/t.conf"
+    # records which config the egs++ build ran with; fails on request
+    printf 'all:\n\t@test -z "$$EB_TEST_FAIL"\n\t@echo "$$EGS_CONFIG" > built-with\n' \
+        > "$d/HEN_HOUSE/egs++/Makefile"
+    printf 'all:\n\t@true\n' > "$d/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
+}
+
+# make_other_egsnrc DIR: another, unrelated EGSnrc installation; prints its config.
+make_other_egsnrc() {
+    mkdir -p "$1/HEN_HOUSE/specs" "$1/egs_home"
+    printf 'my_machine = other\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$1" > "$1/HEN_HOUSE/specs/other.conf"
+    echo "$1/HEN_HOUSE/specs/other.conf"
+}
+
+# 21) an EGS_CONFIG of another EGSnrc installation does not stop a bootstrap install
+tmp21=$(mktemp -d)
+mkdir -p "$tmp21/boot/scripts" "$tmp21/home"
+cp "$ROOT/eb-setup.sh" "$tmp21/boot/"; cp -R "$ROOT/scripts/lib" "$tmp21/boot/scripts/"
+other21=$(make_other_egsnrc "$tmp21/nrc")
+out21=$(bash -c '
+    cd "'"$tmp21"'/boot"
+    export HOME="'"$tmp21"'/home" EB_MAX_REPO_ROOT_LEN=500
+    export EGS_CONFIG="'"$other21"'" EGS_HOME="'"$tmp21"'/nrc/egs_home/"
+    EB_RELEASE_URL=https://example/fake/EGSnrc_CLRP-egs_brachy-9.9.9.tar.gz \
+        ./eb-setup.sh install --dry-run 2>&1
+    echo "rc:$?"
+' 2>&1 || true)
+rm -rf "$tmp21"
+if echo "$out21" | grep -q 'belongs to another EGSnrc installation' \
+    && echo "$out21" | grep -q 'bootstrap installer' \
+    && echo "$out21" | grep -q '/home/EGSnrc_CLRP' \
+    && echo "$out21" | grep -q '^rc:0$' \
+    && ! echo "$out21" | grep -q '/nrc/HEN_HOUSE/user_codes'; then
+    ok 'install ignores an EGS_CONFIG of another EGSnrc installation'
+else
+    bad "install with a foreign EGS_CONFIG: $out21"
+fi
+
+# 22) the command may follow the options; a missing option value is reported
+out22a=$(./eb-setup.sh --dry-run check 2>&1 || true)
+out22b=$(./eb-setup.sh install --install-dir 2>&1 || true)
+out22c=$(./eb-setup.sh sync --egs-home --yes 2>&1 || true)
+if echo "$out22a" | grep -q 'checking egs_brachy installation' \
+    && echo "$out22b" | grep -q -- '--install-dir requires a value' \
+    && echo "$out22c" | grep -q -- '--egs-home requires a value'; then
+    ok 'options before the command; clear message for a missing value'
+else
+    bad "option parsing: $out22a | $out22b | $out22c"
+fi
+
+# 23) sync replaces egs_brachy files only: user files stay, old copies are kept
+tmp23=$(mktemp -d)
+make_fake_tree "$tmp23"
+src23="$tmp23/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
+dst23="$tmp23/egs_home/egs_brachy"
+mkdir -p "$src23/lib" "$dst23/lib"
+echo new  > "$src23/a.cpp"; echo same > "$src23/lib/same.h"
+echo old  > "$dst23/a.cpp"; echo same > "$dst23/lib/same.h"
+echo mine > "$dst23/my.egsinp"; echo out > "$dst23/lib/run.3ddose"
+echo gone > "$dst23/lib/gone.h"
+printf 'a.cpp\nlib/gone.h\nlib/same.h\n' > "$dst23/.eb-setup-manifest"
+out23=$(bash -c '
+    cd "'"$tmp23"'"
+    ./eb-setup.sh sync </dev/null >/dev/null 2>&1; echo "noterm:$? $(cat egs_home/egs_brachy/a.cpp)"
+    ./eb-setup.sh sync --yes >/dev/null 2>&1;      echo "yes:$?"
+    cd egs_home
+    echo "a:$(cat egs_brachy/a.cpp) mine:$(cat egs_brachy/my.egsinp) out:$(cat egs_brachy/lib/run.3ddose)"
+    [[ -e egs_brachy/lib/gone.h ]] && echo "gone:still there" || echo "gone:removed"
+    echo "backup:$(cat egs_brachy.pre-sync-*/a.cpp) $(cat egs_brachy.pre-sync-*/lib/gone.h)"
+    echo "backed-up-files:$(find egs_brachy.pre-sync-* -type f | wc -l | tr -d " ")"
+    grep -c . egs_brachy/.eb-setup-manifest | sed "s/^/manifest:/"
+' 2>&1 || true)
+rm -rf "$tmp23"
+if echo "$out23" | grep -q '^noterm:1 old$' && echo "$out23" | grep -q '^yes:0$' \
+    && echo "$out23" | grep -q '^a:new mine:mine out:out$' \
+    && echo "$out23" | grep -q '^gone:removed$' \
+    && echo "$out23" | grep -q '^backup:old gone$' \
+    && echo "$out23" | grep -q '^backed-up-files:2$' \
+    && echo "$out23" | grep -q '^manifest:3$'; then
+    ok 'sync keeps user files, backs up replaced and removed egs_brachy files'
+else
+    bad "sync: $out23"
+fi
+
+# 24) tarball update: uses the tree's own config, updates specs but not the
+#     user's config, replaces a changed file even when the new one looks older
+tmp24=$(mktemp -d)
+make_fake_tree "$tmp24/inst"
+other24=$(make_other_egsnrc "$tmp24/nrc")
+inst24="$tmp24/inst"
+echo 'old spec' > "$inst24/HEN_HOUSE/specs/all_common.spec"
+echo 'old1' > "$inst24/HEN_HOUSE/egs++/a.cpp"
+echo 'mine' > "$inst24/egs_home/my-notes.txt"
+# an example config as shipped in specs/: newer, but of no installation
+printf 'my_machine = example\nHEN_HOUSE = /nowhere/HEN_HOUSE/\n' > "$inst24/HEN_HOUSE/specs/zz_example.conf"
+pay24="$tmp24/pay/EGSnrc_CLRP"
+mkdir -p "$tmp24/pay"; cp -R "$inst24" "$pay24"; rm -rf "$pay24/egs_home"
+echo 'new spec' > "$pay24/HEN_HOUSE/specs/all_common.spec"
+echo 'from tarball' > "$pay24/HEN_HOUSE/specs/t.conf"
+echo 'new1' > "$pay24/HEN_HOUSE/egs++/a.cpp"
+touch -t 202001010000 "$pay24/HEN_HOUSE/egs++/a.cpp"
+echo 'v2' > "$pay24/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/version"
+printf 'EGS_RELEASE = -DEGS_RELEASE="\\"2.0\\""\n' > "$pay24/HEN_HOUSE/specs/release.mk"
+tar -czf "$tmp24/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" -C "$tmp24/pay" EGSnrc_CLRP
+touch -t 202101010000 "$tmp24/ref"
+out24=$(bash -c '
+    cd "'"$inst24"'"
+    export EGS_CONFIG="'"$other24"'" EGS_HOME="'"$tmp24"'/nrc/egs_home/"
+    ./eb-setup.sh update --yes --from-tarball "'"$tmp24"'/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" >"'"$tmp24"'/log" 2>&1
+    echo "rc:$?"
+    echo "spec:$(cat HEN_HOUSE/specs/all_common.spec)"
+    grep -q "^my_machine = t" HEN_HOUSE/specs/t.conf && echo "conf:kept" || echo "conf:replaced"
+    echo "src:$(cat HEN_HOUSE/egs++/a.cpp)"
+    [[ HEN_HOUSE/egs++/a.cpp -nt "'"$tmp24"'/ref" ]] && echo "time:new" || echo "time:old"
+    echo "built-with:$(cat HEN_HOUSE/egs++/built-with)"
+    echo "synced:$(cat egs_home/egs_brachy/version) notes:$(cat egs_home/my-notes.txt)"
+    [[ -f "'"$tmp24"'/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" ]] && echo "tarball:kept"
+    [[ -e "'"$tmp24"'/nrc/egs_home/egs_brachy" ]] && echo "other:touched" || echo "other:untouched"
+' 2>&1 || true)
+if echo "$out24" | grep -q '^rc:0$' && echo "$out24" | grep -q '^spec:new spec$' \
+    && echo "$out24" | grep -q '^conf:kept$' && echo "$out24" | grep -q '^src:new1$' \
+    && echo "$out24" | grep -q '^time:new$' \
+    && echo "$out24" | grep -q "^built-with:.*/inst/HEN_HOUSE/specs/t.conf$" \
+    && echo "$out24" | grep -q '^synced:v2 notes:mine$' \
+    && echo "$out24" | grep -q '^tarball:kept$' && echo "$out24" | grep -q '^other:untouched$'; then
+    ok 'tarball update: own config, specs updated, user config kept, rebuild forced'
+else
+    bad "tarball update: $out24 $(cat "$tmp24/log" 2>/dev/null)"
+fi
+rm -rf "$tmp24"
+
+# 25) git update: pinned egs_brachy commit, stash given back, failures stop it
+tmp25=$(mktemp -d)
+out25=$(
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=3
+    export GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+    export GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=tester
+    export GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2=tester@example.invalid
+    set +e
+    cd "$tmp25"
+    # upstream egs_brachy and upstream EGSnrc_CLRP (which pins it as a submodule)
+    git init -q -b main eb.git
+    ( cd eb.git && mkdir egs_brachy && printf 'all:\n\t@true\n' > egs_brachy/Makefile \
+        && echo v1 > egs_brachy/version && git add -A && git commit -qm v1 )
+    make_fake_tree "$tmp25/EGSnrc_CLRP.git"
+    up="$tmp25/EGSnrc_CLRP.git"; work="$tmp25/work"; sub=HEN_HOUSE/user_codes/egs_brachy
+    rm -rf "$up/$sub" "$up/egs_home" "$up/HEN_HOUSE/specs/t.conf"
+    ( cd "$up" && git init -q -b egs_brachy \
+        && printf 'egs_home/\nHEN_HOUSE/specs/*.conf\nHEN_HOUSE/specs/release.mk\nbuilt-with\neb-env.sh\n' > .gitignore \
+        && echo tracked > notes.txt \
+        && git submodule -q add ../eb.git "$sub" && git add -A && git commit -qm one ) >/dev/null 2>&1
+    git clone -q --recurse-submodules "$up" "$work" >/dev/null 2>&1
+    printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$work" > "$work/HEN_HOUSE/specs/t.conf"
+    mkdir -p "$work/egs_home"
+    cd "$work"
+
+    # a) the submodule was moved off the pinned commit (as older versions of
+    #    update did), and the user has a stash of their own
+    ( cd "$tmp25/eb.git" && echo v2 > egs_brachy/version && git commit -qam v2 )
+    git -C "$sub" pull -q origin main >/dev/null 2>&1
+    echo mine >> notes.txt; git stash push -q -m mine
+    ./eb-setup.sh update --stash --yes >"$tmp25/log-a" 2>&1
+    echo "a:rc=$? version=$(cat egs_home/egs_brachy/version) stashes=$(git stash list | wc -l | tr -d ' ')"
+
+    # b) EGSnrc_CLRP moves its pin; the user has an uncommitted change
+    ( cd "$up" && git -C "$sub" pull -q origin main && git commit -qam bump ) >/dev/null 2>&1
+    echo local >> notes.txt
+    ./eb-setup.sh update --yes >"$tmp25/log-b1" 2>&1
+    echo "b1:rc=$? version=$(cat egs_home/egs_brachy/version)"
+    ./eb-setup.sh update --stash --yes >"$tmp25/log-b2" 2>&1
+    echo "b2:rc=$? version=$(cat egs_home/egs_brachy/version) notes=$(tail -1 notes.txt) stashes=$(git stash list | wc -l | tr -d ' ')"
+
+    # c) a build failure during update --stash: the change comes back
+    ( cd "$up" && echo more > other.txt && git add -A && git commit -qm more ) >/dev/null 2>&1
+    EB_TEST_FAIL=1 ./eb-setup.sh update --stash --yes >"$tmp25/log-c" 2>&1
+    echo "c:rc=$? notes=$(tail -1 notes.txt) stashes=$(git stash list | wc -l | tr -d ' ')"
+
+    # d) a pull that cannot fast-forward stops the update before any build
+    git commit -qam 'local commit'
+    ( cd "$up" && echo again > other.txt && git commit -qam again ) >/dev/null 2>&1
+    rm -f HEN_HOUSE/egs++/built-with
+    ./eb-setup.sh update --yes >"$tmp25/log-d" 2>&1
+    echo "d:rc=$? $(grep -c 'git pull failed' "$tmp25/log-d") built=$([[ -e HEN_HOUSE/egs++/built-with ]] && echo yes || echo no)"
+)
+if echo "$out25" | grep -q '^a:rc=0 version=v1 stashes=1$' \
+    && echo "$out25" | grep -q '^b1:rc=2 version=v1$' \
+    && echo "$out25" | grep -q '^b2:rc=0 version=v2 notes=local stashes=1$' \
+    && echo "$out25" | grep -q '^c:rc=[1-9][0-9]* notes=local stashes=1$' \
+    && echo "$out25" | grep -q '^d:rc=1 1 built=no$'; then
+    ok 'git update: pinned submodule, stash restored, failed pull or build stops it'
+else
+    bad "git update: $out25 $(tail -n 5 "$tmp25"/log-* 2>/dev/null)"
+fi
+rm -rf "$tmp25"
+
+# 26) downloads: checked, reused when complete, removed after use
+tmp26=$(mktemp -d)
+mkdir -p "$tmp26/boot/scripts" "$tmp26/rel"
+cp "$ROOT/eb-setup.sh" "$tmp26/boot/"; cp -R "$ROOT/scripts/lib" "$tmp26/boot/scripts/"
+echo payload > "$tmp26/rel/file"
+tar -czf "$tmp26/rel/EGSnrc_CLRP-egs_brachy-3.0.tar.gz" -C "$tmp26/rel" file
+head -c 20 "$tmp26/rel/EGSnrc_CLRP-egs_brachy-3.0.tar.gz" > "$tmp26/rel/EGSnrc_CLRP-egs_brachy-3.1.tar.gz"
+out26=$(bash -c '
+    source "'"$tmp26"'/boot/scripts/lib/common.sh"
+    source "'"$tmp26"'/boot/scripts/lib/tarball.sh"
+    export HOME="'"$tmp26"'/home"
+    resolve_paths
+    good="'"$tmp26"'/rel/EGSnrc_CLRP-egs_brachy-3.0.tar.gz"
+    sha="$(_sha256_of "$good")"
+    _tarball_file_ok "$good" "$sha" && echo "sha:ok"
+    _tarball_file_ok "$good" "0000" || echo "badsha:rejected"
+    _tarball_file_ok "'"$tmp26"'/rel/EGSnrc_CLRP-egs_brachy-3.1.tar.gz" "" || echo "truncated:rejected"
+    printf "%s" "[{\"draft\":false,\"tag_name\":\"egs_brachy-3.0\",\"assets\":[{\"name\":\"EGSnrc_CLRP-egs_brachy-3.0.tar.gz\",\"browser_download_url\":\"https://example/x\",\"digest\":\"sha256:abc123\"}]}]" \
+        | _tarball_pick_asset_url clrp-code/EGSnrc_CLRP "" | sed -n 3p | sed "s/^/digest:/"
+    ( EB_RELEASE_URL="file://$good" tarball_download_release >/dev/null 2>&1
+      echo "download:$? $(ls "'"$tmp26"'/boot/.eb-setup/cache")"
+      tarball_prune_downloads
+      [[ -e "'"$tmp26"'/boot/.eb-setup/cache" ]] && echo "cache:left" || echo "cache:removed" )
+    ( EB_RELEASE_URL="file://'"$tmp26"'/rel/EGSnrc_CLRP-egs_brachy-3.1.tar.gz" tarball_download_release 2>&1 \
+        | grep -c "not a readable" | sed "s/^/truncated-download:/" )
+    ls "'"$tmp26"'/boot/.eb-setup/cache" 2>/dev/null | wc -l | tr -d " " | sed "s/^/left-in-cache:/"
+' 2>&1 || true)
+rm -rf "$tmp26"
+if echo "$out26" | grep -q '^sha:ok$' && echo "$out26" | grep -q '^badsha:rejected$' \
+    && echo "$out26" | grep -q '^truncated:rejected$' && echo "$out26" | grep -q '^digest:abc123$' \
+    && echo "$out26" | grep -q '^download:0 EGSnrc_CLRP-egs_brachy-3.0.tar.gz$' \
+    && echo "$out26" | grep -q '^cache:removed$' \
+    && echo "$out26" | grep -q '^truncated-download:1$' && echo "$out26" | grep -q '^left-in-cache:0$'; then
+    ok 'downloads are verified, and removed once used'
+else
+    bad "downloads: $out26"
+fi
+
+# 27) install --from-tarball again after an install that stopped half-way
+tmp27=$(mktemp -d)
+make_fake_tree "$tmp27/dest"
+rm "$tmp27/dest/HEN_HOUSE/specs/t.conf"            # configure never finished
+mkdir -p "$tmp27/boot/scripts"
+cp "$ROOT/eb-setup.sh" "$tmp27/boot/"; cp -R "$ROOT/scripts/lib" "$tmp27/boot/scripts/"
+touch "$tmp27/x.tar.gz"
+out27=$(bash -c '
+    cd "'"$tmp27"'/boot"
+    export HOME="'"$tmp27"'/home" EB_MAX_REPO_ROOT_LEN=500
+    ./eb-setup.sh install --dry-run --from-tarball "'"$tmp27"'/x.tar.gz" --install-dir "'"$tmp27"'/dest" 2>&1
+    echo "unfinished-rc:$?"
+    printf "my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n" "'"$tmp27"'/dest" > "'"$tmp27"'/dest/HEN_HOUSE/specs/t.conf"
+    ./eb-setup.sh install --dry-run --from-tarball "'"$tmp27"'/x.tar.gz" --install-dir "'"$tmp27"'/dest" 2>&1
+    echo "installed-rc:$?"
+' 2>&1 || true)
+rm -rf "$tmp27"
+if echo "$out27" | grep -q 'unfinished install' && echo "$out27" | grep -q '^unfinished-rc:0$' \
+    && echo "$out27" | grep -q 'already installed in' && echo "$out27" | grep -q '^installed-rc:1$'; then
+    ok 'install --from-tarball resumes an unfinished install'
+else
+    bad "install resume: $out27"
 fi
 
 echo "---"
