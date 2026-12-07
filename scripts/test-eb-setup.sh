@@ -124,7 +124,8 @@ env_out=$(bash -c '
     EGS_HOME_OVERRIDE="'"$HOME"'/scratch/egs_home/"
     emit_shell_setup >/dev/null
     cat "$tmp/eb-env.sh"
-' 2>&1)
+    rm -rf "$tmp"
+' 2>&1 || true)
 if echo "$env_out" | grep -q 'egsnrc_bashrc_additions' \
     && ! echo "$env_out" | grep -q 'clrp_bashrc_additions'; then
     ok 'eb-env.sh sources egsnrc_bashrc_additions only'
@@ -150,20 +151,31 @@ else
     ok 'release.mk test skipped (egs_brachy submodule not initialized)'
 fi
 
-# 10) write_release_mk on git install tree
-if [[ -d "$HOME/scratch/eb/.git" && -f "$HOME/scratch/eb/HEN_HOUSE/specs/test.conf" ]]; then
-    wmk_out=$(bash -c '
+# 10) write_release_mk: hashes on a git checkout; a release tree unpacked inside
+#     an unrelated git repository keeps the release.mk it came with
+tmp10=$(mktemp -d)
+out10=$(
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2
+    export GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=tester
+    export GIT_CONFIG_KEY_1=user.email GIT_CONFIG_VALUE_1=tester@example.invalid
+    set +e
+    mkdir -p "$tmp10/outer/rel/HEN_HOUSE/specs"
+    cd "$tmp10/outer" && git init -q && echo x > f && git add f && git commit -qm one
+    echo 'EGS_RELEASE = shipped' > rel/HEN_HOUSE/specs/release.mk
+    bash -c '
         source "'"$ROOT"'/scripts/lib/common.sh"
-        export EGS_CONFIG="'"$HOME"'/scratch/eb/HEN_HOUSE/specs/test.conf"
-        resolve_paths
-        write_release_mk
-        cat "'"$HOME"'/scratch/eb/HEN_HOUSE/specs/release.mk"
-    ' 2>&1)
-    if echo "$wmk_out" | grep -q 'EGS_CLRP_HASH' && echo "$wmk_out" | grep -q 'EGS_BRACHY_HASH'; then
-        ok 'write_release_mk writes dual SHAs on git install'
-    else
-        bad "write_release_mk: $wmk_out"
-    fi
+        REPO_ROOT="'"$tmp10"'/outer"; HEN_HOUSE="$REPO_ROOT/rel/HEN_HOUSE"; EB_SUBMODULE=""
+        HEN_HOUSE="'"$tmp10"'/outer/HEN_HOUSE"; mkdir -p "$HEN_HOUSE"
+        write_release_mk >/dev/null; grep -c EGS_CLRP_HASH "$HEN_HOUSE/specs/release.mk" | sed "s/^/git:/"
+        REPO_ROOT="'"$tmp10"'/outer/rel"; HEN_HOUSE="$REPO_ROOT/HEN_HOUSE"
+        write_release_mk >/dev/null; echo "nested:$(cat "$HEN_HOUSE/specs/release.mk")"
+    ' 2>&1
+)
+rm -rf "$tmp10"
+if echo "$out10" | grep -q '^git:1$' && echo "$out10" | grep -q '^nested:EGS_RELEASE = shipped$'; then
+    ok 'write_release_mk: git checkout gets hashes, a nested release tree is left alone'
+else
+    bad "write_release_mk: $out10"
 fi
 
 # 11) is_release_install_tree detects extracted tarball layout
@@ -379,7 +391,7 @@ make_fake_tree() {
     touch "$d/HEN_HOUSE/specs/unix.spec" "$d/HEN_HOUSE/makefiles/standard_makefile"
     printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$d" > "$d/HEN_HOUSE/specs/t.conf"
     # records which config the egs++ build ran with; fails on request
-    printf 'all:\n\t@test -z "$$EB_TEST_FAIL"\n\t@echo "$$EGS_CONFIG" > built-with\n' \
+    printf 'all:\n\t@test -z "$$EB_TEST_FAIL"\n\t@test -f "$$EGS_CONFIG"\n\t@echo "$$EGS_CONFIG" > built-with\n' \
         > "$d/HEN_HOUSE/egs++/Makefile"
     printf 'all:\n\t@true\n' > "$d/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
 }
@@ -419,7 +431,9 @@ fi
 out22a=$(./eb-setup.sh --dry-run check 2>&1 || true)
 out22b=$(./eb-setup.sh install --install-dir 2>&1 || true)
 out22c=$(./eb-setup.sh sync --egs-home --yes 2>&1 || true)
+out22d=$(./eb-setup.sh --bogus --egs-home help 2>&1 || true)
 if echo "$out22a" | grep -q 'checking egs_brachy installation' \
+    && echo "$out22d" | grep -q '^Usage:' \
     && echo "$out22b" | grep -q -- '--install-dir requires a value' \
     && echo "$out22c" | grep -q -- '--egs-home requires a value'; then
     ok 'options before the command; clear message for a missing value'
@@ -481,6 +495,10 @@ touch -t 202001010000 "$pay24/HEN_HOUSE/egs++/a.cpp"
 echo 'v2' > "$pay24/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/version"
 printf 'EGS_RELEASE = -DEGS_RELEASE="\\"2.0\\""\n' > "$pay24/HEN_HOUSE/specs/release.mk"
 tar -czf "$tmp24/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" -C "$tmp24/pay" EGSnrc_CLRP
+# a second, identical install for the failed-update check further down
+cp -R "$inst24" "$tmp24/inst-b"
+printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$tmp24/inst-b" > "$tmp24/inst-b/HEN_HOUSE/specs/t.conf"
+printf 'EGS_RELEASE = -DEGS_RELEASE="\\"1.0\\""\n' > "$tmp24/inst-b/HEN_HOUSE/specs/release.mk"
 touch -t 202101010000 "$tmp24/ref"
 out24=$(bash -c '
     cd "'"$inst24"'"
@@ -506,6 +524,25 @@ if echo "$out24" | grep -q '^rc:0$' && echo "$out24" | grep -q '^spec:new spec$'
 else
     bad "tarball update: $out24 $(cat "$tmp24/log" 2>/dev/null)"
 fi
+
+# 24b) a downloaded update whose build fails is finished by running update again
+out24b=$(bash -c '
+    cd "'"$tmp24"'/inst-b"
+    export HOME="'"$tmp24"'/home"
+    export EB_RELEASE_URL="file://'"$tmp24"'/EGSnrc_CLRP-egs_brachy-2.0.tar.gz"
+    EB_TEST_FAIL=1 ./eb-setup.sh update --yes >"'"$tmp24"'/log-b1" 2>&1
+    echo "first:$? synced=$([[ -e egs_home/egs_brachy/version ]] && echo yes || echo no)"
+    ./eb-setup.sh update --yes >"'"$tmp24"'/log-b2" 2>&1
+    echo "second:$? synced=$(cat egs_home/egs_brachy/version 2>/dev/null) cache=$([[ -e .eb-setup ]] && echo left || echo removed)"
+    ./eb-setup.sh update --yes 2>&1 | grep -c "already at release 2.0" | sed "s/^/third:/"
+' 2>&1 || true)
+if echo "$out24b" | grep -q '^first:[1-9][0-9]* synced=no$' \
+    && echo "$out24b" | grep -q '^second:0 synced=v2 cache=removed$' \
+    && echo "$out24b" | grep -q '^third:1$'; then
+    ok 'an update that failed in the build is completed by the next update'
+else
+    bad "update after a failed build: $out24b $(tail -n 4 "$tmp24"/log-b* 2>/dev/null)"
+fi
 rm -rf "$tmp24"
 
 # 25) git update: pinned egs_brachy commit, stash given back, failures stop it
@@ -525,7 +562,7 @@ out25=$(
     up="$tmp25/EGSnrc_CLRP.git"; work="$tmp25/work"; sub=HEN_HOUSE/user_codes/egs_brachy
     rm -rf "$up/$sub" "$up/egs_home" "$up/HEN_HOUSE/specs/t.conf"
     ( cd "$up" && git init -q -b egs_brachy \
-        && printf 'egs_home/\nHEN_HOUSE/specs/*.conf\nHEN_HOUSE/specs/release.mk\nbuilt-with\neb-env.sh\n' > .gitignore \
+        && cp "$ROOT/.gitignore" .gitignore && echo built-with >> .gitignore \
         && echo tracked > notes.txt \
         && git submodule -q add ../eb.git "$sub" && git add -A && git commit -qm one ) >/dev/null 2>&1
     git clone -q --recurse-submodules "$up" "$work" >/dev/null 2>&1
@@ -610,28 +647,70 @@ else
     bad "downloads: $out26"
 fi
 
-# 27) install --from-tarball again after an install that stopped half-way
+# 27) what install does with a destination that is not empty
 tmp27=$(mktemp -d)
-make_fake_tree "$tmp27/dest"
-rm "$tmp27/dest/HEN_HOUSE/specs/t.conf"            # configure never finished
-mkdir -p "$tmp27/boot/scripts"
+mkdir -p "$tmp27/boot/scripts" "$tmp27/pay"
 cp "$ROOT/eb-setup.sh" "$tmp27/boot/"; cp -R "$ROOT/scripts/lib" "$tmp27/boot/scripts/"
-touch "$tmp27/x.tar.gz"
+make_fake_tree "$tmp27/pay/EGSnrc_CLRP"
+rm -rf "$tmp27/pay/EGSnrc_CLRP/HEN_HOUSE/specs/t.conf" "$tmp27/pay/EGSnrc_CLRP/egs_home"
+echo 'EGS_RELEASE = x' > "$tmp27/pay/EGSnrc_CLRP/HEN_HOUSE/specs/release.mk"
+echo shipped > "$tmp27/pay/EGSnrc_CLRP/HEN_HOUSE/file"
+tar -czf "$tmp27/rel.tar.gz" -C "$tmp27/pay" EGSnrc_CLRP
+# a) a release tree from an install that stopped before configure
+cp -R "$tmp27/pay/EGSnrc_CLRP" "$tmp27/unfinished"; rm "$tmp27/unfinished/HEN_HOUSE/file"
+# b) a git checkout with work in it
+mkdir -p "$tmp27/checkout/HEN_HOUSE" "$tmp27/checkout/.git"; echo mine > "$tmp27/checkout/HEN_HOUSE/file"
+# c) a configured install, known to the shell through EGS_CONFIG
+make_fake_tree "$tmp27/installed"; echo theirs > "$tmp27/installed/HEN_HOUSE/file"
 out27=$(bash -c '
     cd "'"$tmp27"'/boot"
     export HOME="'"$tmp27"'/home" EB_MAX_REPO_ROOT_LEN=500
-    ./eb-setup.sh install --dry-run --from-tarball "'"$tmp27"'/x.tar.gz" --install-dir "'"$tmp27"'/dest" 2>&1
-    echo "unfinished-rc:$?"
-    printf "my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n" "'"$tmp27"'/dest" > "'"$tmp27"'/dest/HEN_HOUSE/specs/t.conf"
-    ./eb-setup.sh install --dry-run --from-tarball "'"$tmp27"'/x.tar.gz" --install-dir "'"$tmp27"'/dest" 2>&1
-    echo "installed-rc:$?"
+    t="'"$tmp27"'"
+    # stops at configure (the stand-in tree has none), after unpacking
+    ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/unfinished" 2>&1 | grep -c "unfinished install" | sed "s/^/a:/"
+    echo "a-file:$(cat "$t/unfinished/HEN_HOUSE/file")"
+    ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/checkout" 2>&1 | grep -c "not an egs_brachy release tree" | sed "s/^/b:/"
+    echo "b-file:$(cat "$t/checkout/HEN_HOUSE/file")"
+    ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/installed" 2>&1 | grep -c "already installed in" | sed "s/^/c:/"
+    # the bootstrap knows of the installed tree through EGS_CONFIG: a new
+    # install somewhere else must fetch the release, not copy that tree
+    rm -rf "$t/boot/.eb-setup"
+    export EGS_CONFIG="$t/installed/HEN_HOUSE/specs/t.conf"
+    EB_RELEASE_URL="file://$t/rel.tar.gz" ./eb-setup.sh install --install-dir "$t/new" >"$t/log-d" 2>&1
+    echo "d:$(grep -c "bootstrap installer" "$t/log-d") copied=$(grep -c "installing release tree" "$t/log-d") file=$(cat "$t/new/HEN_HOUSE/file" 2>/dev/null)"
+    ./eb-setup.sh install --dry-run --install-dir "$t/never" >/dev/null 2>&1
+    [[ -e "$t/never" ]] && echo "dry:created" || echo "dry:nothing"
 ' 2>&1 || true)
-rm -rf "$tmp27"
-if echo "$out27" | grep -q 'unfinished install' && echo "$out27" | grep -q '^unfinished-rc:0$' \
-    && echo "$out27" | grep -q 'already installed in' && echo "$out27" | grep -q '^installed-rc:1$'; then
-    ok 'install --from-tarball resumes an unfinished install'
+if echo "$out27" | grep -q '^a:1$' && echo "$out27" | grep -q '^a-file:shipped$' \
+    && echo "$out27" | grep -q '^b:1$' && echo "$out27" | grep -q '^b-file:mine$' \
+    && echo "$out27" | grep -q '^c:1$' \
+    && echo "$out27" | grep -q '^d:1 copied=0 file=shipped$' \
+    && echo "$out27" | grep -q '^dry:nothing$'; then
+    ok 'install resumes its own unfinished tree and never unpacks over anything else'
 else
-    bad "install resume: $out27"
+    bad "install into a used destination: $out27 $(tail -n 5 "$tmp27/log-d" 2>/dev/null)"
+fi
+rm -rf "$tmp27"
+
+# 28) no release information (network down): the run stops there, also in a dry run
+tmp28=$(mktemp -d)
+make_fake_tree "$tmp28/inst"
+mkdir -p "$tmp28/bin"
+printf '#!/bin/sh\necho "curl: (6) could not resolve host" >&2\nexit 6\n' > "$tmp28/bin/curl"
+chmod +x "$tmp28/bin/curl"
+out28=$(bash -c '
+    cd "'"$tmp28"'/inst"
+    export HOME="'"$tmp28"'/home" PATH="'"$tmp28"'/bin:$PATH"
+    ./eb-setup.sh update --dry-run 2>&1; echo "dry-rc:$?"
+    ./eb-setup.sh update --yes 2>&1;     echo "rc:$?"
+' 2>&1 || true)
+rm -rf "$tmp28"
+if echo "$out28" | grep -q '^dry-rc:1$' && echo "$out28" | grep -q '^rc:1$' \
+    && echo "$out28" | grep -q 'could not fetch GitHub releases' \
+    && ! echo "$out28" | grep -q 'dry-run complete' && ! echo "$out28" | grep -q 'downloading release'; then
+    ok 'update stops when the release list cannot be fetched'
+else
+    bad "update without network: $out28"
 fi
 
 echo "---"

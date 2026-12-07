@@ -49,16 +49,28 @@ _install_dest_configured() {
     [[ -n "$(_newest_config_in "$1/HEN_HOUSE/specs" "$1/HEN_HOUSE")" ]]
 }
 
+# What to do about a destination that already has something in it. Returns when
+# install may unpack into it: it is empty, or it holds a release tree from an
+# install that stopped before configure finished. Never a git checkout, and
+# never anything this installer did not put there.
+_install_check_dest() {
+    local dest="$1"
+    install_dest_taken "$dest" || return 0
+    if _install_dest_configured "$dest"; then
+        die "already installed in $dest (use: eb-setup.sh update)"
+    fi
+    if [[ ! -e "$dest/.git" ]] \
+        && [[ -f "$dest/.eb-setup-unpacking" || -f "$dest/HEN_HOUSE/specs/release.mk" ]]; then
+        log "found an unfinished install in $dest — unpacking again and continuing"
+        return 0
+    fi
+    die "$dest already holds something that is not an egs_brachy release tree — choose another --install-dir"
+}
+
 _cmd_install_from_tarball_file() {
     local dest
     dest="$(eb_install_dest)"
-    if install_dest_taken "$dest"; then
-        if _install_dest_configured "$dest"; then
-            die "already installed in $dest (use: eb-setup.sh update --from-tarball PATH)"
-        fi
-        # an earlier install stopped before configure finished: carry on
-        log "found an unfinished install in $dest — unpacking again and continuing"
-    fi
+    _install_check_dest "$dest"
     check_mortran_path_lengths_for "$dest"
     tarball_require_path
     tarball_extract_install_dir "$TARBALL_PATH" "$dest"
@@ -71,17 +83,20 @@ _cmd_install_from_tarball_file() {
 _cmd_install_bootstrap() {
     local dest bootstrap_root="$EB_ROOT"
     dest="$(eb_install_dest)"
-    if install_dest_taken "$dest"; then
-        die "install dir already exists: $dest (use: eb-setup.sh update)"
-    fi
     check_mortran_path_lengths_for "$dest"
     if (( INSTALL_GIT )); then
+        if install_dest_taken "$dest"; then
+            die "install dir already exists: $dest (use: eb-setup.sh update)"
+        fi
         log "cloning CLRP fork to $dest..."
         run git clone https://github.com/clrp-code/EGSnrc_CLRP.git "$dest"
         _set_install_target "$dest"
         _git_checkout_and_submodule
     else
+        _install_check_dest "$dest"
         log "bootstrap installer — fetching release to $dest"
+        # a tree found elsewhere says nothing about what is in $dest
+        HEN_HOUSE=""
         tarball_download_release \
             || die "could not download release (network? use: install --from-tarball PATH)"
         tarball_extract_install_dir "$TARBALL_PATH" "$dest"
@@ -96,11 +111,10 @@ _cmd_install_bootstrap() {
 _cmd_install_release_inplace() {
     local dest repo
     dest="$(eb_install_dest)"
-    repo="$(cd "$REPO_ROOT" && pwd -P)"
+    repo="$(_phys_dir "$REPO_ROOT")"
     dest="$(expand_user_path "$dest")"
-    mkdir -p "$dest" 2>/dev/null || true
-    dest="$(cd "$dest" && pwd -P)"
-    if [[ "$repo" == "$dest" ]]; then
+    # same directory? (the destination need not exist yet, and is not created here)
+    if [[ -d "$dest" && "$repo" == "$(_phys_dir "$dest")" ]]; then
         log "release tree detected — in-place install"
     else
         if install_dest_taken "$dest"; then
@@ -108,6 +122,7 @@ _cmd_install_release_inplace() {
         fi
         log "installing release tree to $dest"
         check_mortran_path_lengths_for "$dest"
+        run mkdir -p "$dest"
         run rsync -a "${REPO_ROOT%/}/" "${dest%/}/"
         _set_install_target "$dest"
         log "for day-to-day use:  cd $REPO_ROOT && source ./eb-env.sh"
@@ -192,6 +207,14 @@ _git_update_submodule() {
         warn "(to build the version EGSnrc_CLRP pins: git -C \"$REPO_ROOT\" submodule update)"
         return 0
     fi
+    # detached, with commits that exist nowhere else: moving it would leave
+    # them reachable only through the reflog
+    if [[ -n "$sb" && -z "$(git -C "$EB_SUBMODULE" branch -a --contains HEAD 2>/dev/null \
+            | grep -v 'HEAD detached' || true)" ]]; then
+        warn "the egs_brachy submodule has commits of yours that are on no branch: leaving it as it is"
+        warn "(keep them with: git -C \"$EB_SUBMODULE\" switch -c my-work)"
+        return 0
+    fi
     log "checking out the egs_brachy version pinned by EGSnrc_CLRP..."
     run git -C "$REPO_ROOT" submodule update --init --recursive \
         || die "git submodule update failed in $REPO_ROOT — nothing was rebuilt"
@@ -199,7 +222,7 @@ _git_update_submodule() {
 
 cmd_update() {
     resolve_paths; preflight_tools
-    if is_eb_setup_bootstrap_tree && [[ -z "${HEN_HOUSE:-}" || ! -d "$HEN_HOUSE" ]]; then
+    if is_eb_setup_bootstrap_tree_at "$EB_ROOT" && [[ -z "${HEN_HOUSE:-}" || ! -d "$HEN_HOUSE" ]]; then
         die "no installation found — run: eb-setup.sh install (default: $(eb_default_install_dir))"
     fi
     if (( FROM_TARBALL )); then
@@ -246,7 +269,9 @@ cmd_install() {
 
     if (( FROM_TARBALL )); then
         _cmd_install_from_tarball_file
-    elif is_eb_setup_bootstrap_tree; then
+    elif is_eb_setup_bootstrap_tree_at "$EB_ROOT"; then
+        # the installer itself decides: a tree it found through EGS_CONFIG or
+        # in ~/EGSnrc_CLRP is never used as the source of a new install
         _cmd_install_bootstrap
     elif is_release_install_tree; then
         _cmd_install_release_inplace

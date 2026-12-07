@@ -69,7 +69,9 @@ confirm_overwrites() {
 
 sync_egs_brachy_from_henhouse() {
     local src dst bak f stale
-    [[ -n "$HEN_HOUSE" && -n "$EGS_HOME_RESOLVED" ]] || die "HEN_HOUSE and EGS_HOME must be set"
+    [[ -n "$HEN_HOUSE" ]] || die "no EGSnrc_CLRP tree found — run: eb-setup.sh install"
+    [[ -n "$EGS_HOME_RESOLVED" ]] \
+        || die "could not determine EGS_HOME for this tree — run: source eb-env.sh, or use --egs-home PATH"
     src="$(eb_source_path)"; dst="$(eb_dest_path)"
     [[ -d "$src" ]] || die "source not found: $src"
     if (( DRY_RUN )); then
@@ -90,6 +92,7 @@ sync_egs_brachy_from_henhouse() {
         done <<<"$stale"
     fi
     _sync_source_files "$src" > "$dst/$EB_SYNC_MANIFEST"
+    rmdir "$bak" 2>/dev/null || true      # nothing was replaced
     if [[ -d "$bak" ]]; then
         log "previous copies of replaced and removed files are in $bak"
     fi

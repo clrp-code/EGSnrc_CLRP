@@ -55,16 +55,13 @@ install_dest_taken() {
     [[ -f "$dest/eb-setup.sh" || -d "$dest/HEN_HOUSE" ]]
 }
 
+# Downloads are kept with the tree this script lives in, never in another one.
 _tarball_cache_root() {
-    local root=""
-    root="$(resolve_install_root 2>/dev/null || true)"
-    [[ -n "$root" ]] && { echo "$root"; return 0; }
-    if is_eb_setup_bootstrap_tree_at "${EB_ROOT:-}"; then
-        echo "${EB_ROOT}"
-        return 0
-    fi
-    echo "${REPO_ROOT:-${HOME}/.cache/eb-setup}"
+    echo "${EB_ROOT:-$(eb_setup_root)}"
 }
+
+# Present from the start of a tarball update until its builds have succeeded.
+_update_incomplete_marker() { echo "${REPO_ROOT:?}/.eb-setup/update-incomplete"; }
 
 _read_installed_release_version() {
     local spec="${HEN_HOUSE%/}/specs/release.mk"
@@ -172,13 +169,18 @@ tarball_download_release() {
         url="$EB_RELEASE_URL"
         version="$(basename "$url" .tar.gz | sed 's/^EGSnrc_CLRP-egs_brachy-//')"
     else
-        info="$(tarball_fetch_release_info)"
+        # the function has already said what went wrong; "exit" because this
+        # runs where "set -e" is off (callers test the return status)
+        info="$(tarball_fetch_release_info)" || exit 1
         url="$(sed -n '1p' <<<"$info")"
         version="$(sed -n '2p' <<<"$info")"
         sha="$(sed -n '3p' <<<"$info")"
     fi
+    [[ -n "$url" && -n "$version" ]] || die "could not work out which release to download"
     installed="$(_read_installed_release_version)"
-    if [[ -n "$installed" && "$installed" == "$version" ]]; then
+    # same release, unless an earlier update to it stopped before its builds
+    if [[ -n "$installed" && "$installed" == "$version" \
+        && ! -f "${REPO_ROOT:-.}/.eb-setup/update-incomplete" ]]; then
         log "already at release $version (HEN_HOUSE/specs/release.mk)"
         return 1
     fi
@@ -230,6 +232,7 @@ tarball_prune_downloads() {
     [[ "$cache_dir" == */.eb-setup/cache ]] || return 0
     rm -f "$cache_dir"/EGSnrc_CLRP-egs_brachy-*.tar.gz "$cache_dir"/EGSnrc_CLRP-egs_brachy-*.tar.gz.part
     rmdir "$cache_dir" 2>/dev/null || true
+    rmdir "$(dirname "$cache_dir")" 2>/dev/null || true     # .eb-setup, when empty
     TARBALL_DOWNLOADED=0
 }
 
@@ -325,7 +328,11 @@ tarball_extract_install_dir() {
         return 0
     fi
     mkdir -p "$dest"
+    # marks a tree that is being unpacked, so that a later install can tell an
+    # interrupted one from a directory that holds something else
+    : > "$dest/.eb-setup-unpacking"
     run rsync -a "${TARBALL_PAYLOAD_ROOT}/" "$dest/"
+    rm -f "$dest/.eb-setup-unpacking"
     # the tree is in place: the extracted copy is not needed any more
     tarball_cleanup_temp
     REPO_ROOT="$dest"
@@ -345,6 +352,10 @@ cmd_update_from_tarball() {
         warn "--stash/--strict apply to git updates only; ignored for --from-tarball"
     fi
     tarball_extract_to_temp "$TARBALL_PATH"
+    if (( ! DRY_RUN )); then
+        mkdir -p "$(dirname "$(_update_incomplete_marker)")"
+        : > "$(_update_incomplete_marker)"
+    fi
     tarball_apply_to_repo
     if (( DRY_RUN )); then
         log "dry-run complete (skipped egs++ rebuild and sync)"
@@ -366,6 +377,8 @@ cmd_update_from_tarball() {
     ensure_egs_home_bin
     log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
+    rm -f "$(_update_incomplete_marker)"
+    rmdir "$(dirname "$(_update_incomplete_marker)")" 2>/dev/null || true
     tarball_prune_downloads
     log "tarball update complete"
     note_rebuild_other_codes

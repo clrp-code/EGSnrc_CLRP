@@ -20,7 +20,7 @@ _git_dirty_kind() {
 # initialized, the egs_brachy submodule. (In an empty submodule directory git
 # answers for the outer repository.)
 _git_update_repos() {
-    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    if [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         echo "EGSnrc_CLRP:$REPO_ROOT"
     fi
     if [[ -n "$EB_SUBMODULE" && -e "$EB_SUBMODULE/.git" ]]; then
@@ -52,23 +52,27 @@ enforce_tier1_git_policy() {
 
 _git_stash_top() { git -C "$1" rev-parse -q --verify refs/stash 2>/dev/null || true; }
 
+# Stash uncommitted changes to tracked files. Untracked files are left where
+# they are: the config files written by configure are untracked, and the
+# builds need them.
 stash_git_repos() {
-    local entry repo before msg
+    local entry repo before after msg
     msg="eb-setup-$(date +%Y%m%d-%H%M%S)"
     EB_STASH_REFS=()
     while IFS= read -r entry; do
         [[ -n "$entry" ]] || continue
         repo="${entry#*:}"
-        [[ "$(_git_dirty_kind "$repo")" == clean ]] && continue
+        [[ "$(_git_dirty_kind "$repo")" == tracked ]] || continue
         log "stashing changes in ${entry%%:*}..."
-        if (( DRY_RUN )); then run git -C "$repo" stash push -u -m "$msg"; continue; fi
+        if (( DRY_RUN )); then run git -C "$repo" stash push -m "$msg"; continue; fi
         before="$(_git_stash_top "$repo")"
-        git -C "$repo" stash push -u -m "$msg" >/dev/null \
+        git -C "$repo" stash push -m "$msg" >/dev/null \
             || die "git stash failed in $repo"
         # "git stash" succeeds without saving anything when there is nothing it
         # can stash; only remember a stash that was really made
-        if [[ "$(_git_stash_top "$repo")" != "$before" ]]; then
-            EB_STASH_REFS+=("$repo")
+        after="$(_git_stash_top "$repo")"
+        if [[ -n "$after" && "$after" != "$before" ]]; then
+            EB_STASH_REFS+=("$repo|$after")
         fi
     done < <(_git_update_repos)
 }
@@ -76,12 +80,14 @@ stash_git_repos() {
 # Give stashed changes back. Also runs from the EXIT handler, so that a failed
 # or cancelled update does not leave them in the stash; it must not exit.
 pop_git_stashes() {
-    local repo i n=${#EB_STASH_REFS[@]}
+    local repo sha idx i n=${#EB_STASH_REFS[@]}
     (( n > 0 )) || return 0
     for (( i=n-1; i>=0; i-- )); do
-        repo="${EB_STASH_REFS[$i]}"
+        repo="${EB_STASH_REFS[$i]%%|*}"; sha="${EB_STASH_REFS[$i]#*|}"
         log "restoring stashed changes in $(basename "$repo")..."
-        if ! git -C "$repo" stash pop >/dev/null 2>&1; then
+        # pop the stash made above, wherever it now is in the list
+        idx="$(git -C "$repo" stash list --format=%H 2>/dev/null | grep -n "^${sha}\$" | head -1 | cut -d: -f1 || true)"
+        if [[ -z "$idx" ]] || ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
             warn "could not restore your stashed changes in $repo"
             warn "they are still in the stash; see:  git -C \"$repo\" stash list"
         fi

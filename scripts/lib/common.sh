@@ -94,6 +94,11 @@ _opt_value() {
 
 parse_args() {
     EB_CMD=""
+    # help wins over everything else on the command line
+    local a
+    for a in "$@"; do
+        case "$a" in -h|--help|help) EB_CMD="help"; return 0 ;; esac
+    done
     # the command may come before or after the options
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -106,12 +111,10 @@ parse_args() {
             --dry-run)        DRY_RUN=1; shift ;;
             --strict)         STRICT=1; shift ;;
             --stash)          STASH=1; shift ;;
-            -h|--help|help)   EB_CMD="help"; shift ;;
             -*)               die "unknown option: $1 (try: help)" ;;
             *)
-                if [[ -z "$EB_CMD" ]]; then EB_CMD="$1"
-                elif [[ "$EB_CMD" != help ]]; then die "unexpected argument: $1 (try: help)"
-                fi
+                [[ -z "$EB_CMD" ]] || die "unexpected argument: $1 (try: help)"
+                EB_CMD="$1"
                 shift
                 ;;
         esac
@@ -335,14 +338,8 @@ resolve_paths() {
     if [[ -z "$eh" && -n "$HEN_HOUSE" ]]; then
         eh="$(_egs_home_from_configure_logs)"
     fi
-    if [[ -z "$eh" && -z "$EB_FOREIGN_CONFIG" ]]; then
-        if [[ -n "${EGS_HOME:-}" ]]; then
-            eh="$(expand_user_path "$EGS_HOME")"
-        elif [[ -f "$HOME/.egsnrcrc" ]]; then
-            eh="$(expand_user_path "$(grep 'EGS_HOME' "$HOME/.egsnrcrc" 2>/dev/null | head -1 \
-                | sed -E 's/.*EGS_HOME[^=]*=[[:space:]]*//; s/[[:space:]]*$//' || true)")"
-        fi
-    fi
+    # An EGS_HOME from the shell or ~/.egsnrcrc that is not tied to this tree's
+    # config may be another installation's: it is not used.
     if [[ -z "$eh" && -d "${REPO_ROOT}/egs_home" ]]; then
         eh="${REPO_ROOT}/egs_home/"
     fi
@@ -471,13 +468,17 @@ write_release_mk() {
     local spec_file="${HEN_HOUSE%/}/specs/release.mk"
     local clrp="" eb="" rel="" have_git=0
 
-    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    # "-e .git": a release tree unpacked somewhere inside an unrelated git
+    # repository is not a git install
+    if [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] \
+        && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         have_git=1
         clrp="$(git -C "$REPO_ROOT" rev-parse --short=7 HEAD)"
         rel="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null \
             | sed -e 's/^v//' -e 's/^egs_brachy-//' || true)"
     fi
-    if [[ -n "${EB_SUBMODULE:-}" ]] && git -C "$EB_SUBMODULE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if [[ -n "${EB_SUBMODULE:-}" && -e "$EB_SUBMODULE/.git" ]] \
+        && git -C "$EB_SUBMODULE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         have_git=1
         eb="$(git -C "$EB_SUBMODULE" rev-parse --short=7 HEAD)"
     fi

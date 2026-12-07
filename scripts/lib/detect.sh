@@ -17,7 +17,7 @@ detect_scenario() {
             return
         fi
         SCENARIO="A"; SCENARIO_DESC="Greenfield — no EGSnrc detected"; return; fi
-    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    if [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         local remote="$(_git_remote_url "$REPO_ROOT")"
         if _is_nrc_remote "$remote" && ! _is_clrp_remote "$remote"; then
             SCENARIO="B"; SCENARIO_DESC="NRC EGSnrc detected (not CLRP fork)"; return; fi
@@ -52,7 +52,7 @@ print_check_report() {
         echo "  bootstrap      ${EB_ROOT:-$REPO_ROOT}"
         echo "  install target $(eb_default_install_dir) (or --install-dir)"
         echo
-    elif [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    elif [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         echo "Git (Tier 1):"
         echo "  EGSnrc repo    $(_git_remote_url "$REPO_ROOT") @ $(_git_branch "$REPO_ROOT")"
         git -C "$REPO_ROOT" status --short | sed 's/^/    /' || echo "    (clean)"
