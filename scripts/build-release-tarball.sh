@@ -34,6 +34,12 @@ EOF
 }
 
 [[ -n "$VERSION" ]] || { usage; exit 1; }
+# the staging directory dist/NAME is deleted below: NAME must be a plain name
+case "${EB_INSTALL_TREE_NAME:-EGSnrc_CLRP}" in
+    .|..|*/*|-*)
+        echo "error: EB_INSTALL_TREE_NAME must be a plain directory name, not '${EB_INSTALL_TREE_NAME}'" >&2
+        exit 1 ;;
+esac
 [[ -f "$ROOT/eb-setup.sh" ]] || { echo "error: run from EGSnrc_CLRP repo root" >&2; exit 1; }
 [[ -f "$ROOT/HEN_HOUSE/specs/unix.spec" ]] || { echo "error: HEN_HOUSE missing" >&2; exit 1; }
 [[ -f "$ROOT/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile" ]] || {
@@ -80,6 +86,13 @@ EGS_RELEASE = -DEGS_RELEASE="\"${VERSION}\""
 EGS_CLRP_HASH = -DEGS_CLRP_HASH="\"${CLRP_HASH}\""
 EGS_BRACHY_HASH = -DEGS_BRACHY_HASH="\"${EB_HASH}\""
 EOF
+
+# The list of files in this release: an update compares it with the next
+# release to remove what that one no longer ships (scripts/lib/tarball.sh).
+: > "${STAGING}/.eb-setup-release-files"
+(cd "$STAGING" && find . \( -type f -o -type l \) | sed 's|^\./||' | LC_ALL=C sort) \
+    > "${OUT_DIR}/.release-files.$$"
+mv "${OUT_DIR}/.release-files.$$" "${STAGING}/.eb-setup-release-files"
 
 tar -czf "$ARCHIVE" -C "$OUT_DIR" "$DIR"
 echo "Wrote $ARCHIVE"

@@ -120,6 +120,11 @@ parse_args() {
         esac
     done
     [[ -n "$EB_CMD" ]] || EB_CMD="check"
+    # Paths given on the command line are relative to where the command was
+    # typed. They end up in EGS_CONFIG and EGS_HOME, which make reads after it
+    # has changed directory, so they are made absolute here.
+    [[ -z "$INSTALL_DIR" ]] || INSTALL_DIR="$(_abs_path "$INSTALL_DIR")"
+    [[ -z "$EGS_HOME_OVERRIDE" ]] || EGS_HOME_OVERRIDE="$(_abs_path "$EGS_HOME_OVERRIDE")"
     if (( STRICT && STASH )); then die "--strict and --stash are mutually exclusive"; fi
 }
 
@@ -199,7 +204,7 @@ EB_INSTALL_TREE_NAME="EGSnrc_CLRP"
 eb_default_install_dir() { echo "${HOME}/${EB_INSTALL_TREE_NAME}"; }
 
 eb_install_dest() {
-    expand_user_path "${INSTALL_DIR:-$(eb_default_install_dir)}"
+    _abs_path "${INSTALL_DIR:-$(eb_default_install_dir)}"
 }
 
 # Temporarily set REPO_ROOT for Mortran path-length check on a not-yet-installed path.
@@ -220,6 +225,14 @@ expand_user_path() {
     else
         echo "$p"
     fi
+}
+
+# Absolute form of a path the user gave (~ expanded, relative to the current directory).
+_abs_path() {
+    local p
+    p="$(expand_user_path "$1")"
+    [[ "$p" == /* ]] || p="$PWD/${p#./}"
+    echo "$p"
 }
 
 # Read EGS_HOME recorded by configure/finalize, from the newest log that has one.

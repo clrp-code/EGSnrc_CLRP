@@ -50,9 +50,13 @@ write_install_root() {
     printf '%s\n' "$(expand_user_path "$root")" > "${EB_ROOT}/.eb-setup/install-root"
 }
 
+# Is there anything at the install destination? Install only ever writes into
+# a directory that is new or empty: whatever else is there may be the user's.
 install_dest_taken() {
     local dest="$1"
-    [[ -f "$dest/eb-setup.sh" || -d "$dest/HEN_HOUSE" ]]
+    [[ -e "$dest" || -L "$dest" ]] || return 1
+    [[ -d "$dest" ]] || return 0
+    [[ -n "$(ls -A "$dest" 2>/dev/null)" ]]
 }
 
 # Downloads are kept with the tree this script lives in, never in another one.
@@ -289,6 +293,57 @@ tarball_cleanup_temp() {
     TARBALL_TMPDIR=""
 }
 
+# The files a release unpacks, one path per line. The list is shipped in the
+# tarball and kept in the install tree, so that an update can tell which files
+# the new release no longer has.
+EB_RELEASE_FILES=".eb-setup-release-files"
+
+# Files in an unpacked release, relative paths, sorted.
+_release_file_list() {
+    (cd "$1" && find . \( -type f -o -type l \) | sed 's|^\./||' | LC_ALL=C sort)
+}
+
+# Filter: drop the paths an update must never remove, whatever the list says.
+# These are the paths tarball_apply_to_repo does not write either (the user's
+# files, configs and builds), and anything that points outside the tree.
+_release_removable() {
+    grep -Ev -e '^/' -e '(^|/)\.\.(/|$)' \
+        -e '^egs_home/' -e '^eb-env\.sh$' -e '^\.eb-setup/' -e '^\.eb-setup-release-files$' \
+        -e '^HEN_HOUSE/(lib|bin|log)/' -e '^HEN_HOUSE/egs\+\+/dso/' \
+        -e '^HEN_HOUSE/specs/[^/]*\.conf$' || true
+}
+
+# Record which files this release put into the install tree.
+tarball_record_release_files() {
+    _release_file_list "${TARBALL_PAYLOAD_ROOT:?}" > "${REPO_ROOT:?}/$EB_RELEASE_FILES"
+}
+
+# After the new release has been merged in: files of the installed release
+# that the new one no longer ships would stay in HEN_HOUSE (and sync would go
+# on copying them to EGS_HOME). Move them to a backup directory in the tree.
+# An install made before this list existed has nothing to compare with: its
+# files stay, and the list is written for the next update.
+tarball_remove_dropped_files() {
+    local src="${TARBALL_PAYLOAD_ROOT:?}" dst="${REPO_ROOT:?}" old bak f n=0
+    old="$dst/$EB_RELEASE_FILES"
+    if [[ -f "$old" ]]; then
+        bak="$dst/.eb-setup/removed-$(date +%Y%m%d-%H%M%S)"
+        while IFS= read -r f; do
+            [[ -n "$f" ]] || continue
+            [[ -f "$dst/$f" || -L "$dst/$f" ]] || continue
+            mkdir -p "$bak/$(dirname "$f")"
+            mv "$dst/$f" "$bak/$f"
+            # and the directories this leaves empty
+            (cd "$dst" && rmdir -p "$(dirname "$f")" 2>/dev/null) || true
+            n=$((n + 1))
+        done < <(LC_ALL=C comm -23 <(LC_ALL=C sort "$old") <(_release_file_list "$src") | _release_removable)
+        if (( n > 0 )); then
+            log "$n file(s) that this release no longer ships were moved to $bak"
+        fi
+    fi
+    tarball_record_release_files
+}
+
 # Merge the release tree into an existing install, keeping what configure and
 # the builds made. Files are compared by content and replaced files get the
 # current time, so make rebuilds what changed: the files in a tarball carry the
@@ -307,6 +362,7 @@ tarball_apply_to_repo() {
         --exclude='egs_home/' \
         --exclude='eb-env.sh' \
         --exclude='.eb-setup/' \
+        --exclude="$EB_RELEASE_FILES" \
         --exclude='HEN_HOUSE/lib/' \
         --exclude='HEN_HOUSE/bin/' \
         --exclude='HEN_HOUSE/log/' \
@@ -332,10 +388,11 @@ tarball_extract_install_dir() {
     # interrupted one from a directory that holds something else
     : > "$dest/.eb-setup-unpacking"
     run rsync -a "${TARBALL_PAYLOAD_ROOT}/" "$dest/"
+    REPO_ROOT="$dest"
+    tarball_record_release_files
     rm -f "$dest/.eb-setup-unpacking"
     # the tree is in place: the extracted copy is not needed any more
     tarball_cleanup_temp
-    REPO_ROOT="$dest"
     HEN_HOUSE="${dest%/}/HEN_HOUSE"
     EB_SUBMODULE="${HEN_HOUSE}/user_codes/egs_brachy"
 }
@@ -361,6 +418,7 @@ cmd_update_from_tarball() {
         log "dry-run complete (skipped egs++ rebuild and sync)"
         return 0
     fi
+    tarball_remove_dropped_files
     if [[ -f "${TARBALL_PAYLOAD_ROOT}/HEN_HOUSE/specs/release.mk" ]]; then
         mkdir -p "${HEN_HOUSE%/}/specs"
         run cp "${TARBALL_PAYLOAD_ROOT}/HEN_HOUSE/specs/release.mk" \

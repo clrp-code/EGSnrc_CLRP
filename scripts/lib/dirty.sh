@@ -79,18 +79,30 @@ stash_git_repos() {
 
 # Give stashed changes back. Also runs from the EXIT handler, so that a failed
 # or cancelled update does not leave them in the stash; it must not exit.
+# Returns 1 when a stash could not be given back cleanly. Git keeps such a
+# stash, so nothing is lost.
 pop_git_stashes() {
-    local repo sha idx i n=${#EB_STASH_REFS[@]}
+    local repo sha idx i failed=0 n=${#EB_STASH_REFS[@]}
     (( n > 0 )) || return 0
     for (( i=n-1; i>=0; i-- )); do
         repo="${EB_STASH_REFS[$i]%%|*}"; sha="${EB_STASH_REFS[$i]#*|}"
         log "restoring stashed changes in $(basename "$repo")..."
         # pop the stash made above, wherever it now is in the list
         idx="$(git -C "$repo" stash list --format=%H 2>/dev/null | grep -n "^${sha}\$" | head -1 | cut -d: -f1 || true)"
-        if [[ -z "$idx" ]] || ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
-            warn "could not restore your stashed changes in $repo"
-            warn "they are still in the stash; see:  git -C \"$repo\" stash list"
+        if [[ -z "$idx" ]]; then
+            failed=1
+            warn "could not find the stash with your changes in $repo; see:  git -C \"$repo\" stash list"
+        elif ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
+            failed=1
+            warn "your stashed changes in $repo could not be put back cleanly"
+            if [[ -n "$(git -C "$repo" diff --name-only --diff-filter=U 2>/dev/null)" ]]; then
+                warn "they conflict with the update in these files, which now have conflict markers:"
+                git -C "$repo" diff --name-only --diff-filter=U 2>/dev/null | sed 's/^/eb-setup: warning:   /' >&2
+                warn "edit them, then:  git -C \"$repo\" add <file>  and  git -C \"$repo\" stash drop"
+            fi
+            warn "your changes are also still in the stash; see:  git -C \"$repo\" stash list"
         fi
     done
     EB_STASH_REFS=()
+    return "$failed"
 }

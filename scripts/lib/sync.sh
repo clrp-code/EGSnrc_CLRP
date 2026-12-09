@@ -50,11 +50,13 @@ confirm_overwrites() {
     echo "In $dst:"
     if (( n > 0 )); then
         echo "  $n file(s) will be replaced by the new version (showing up to 30):"
-        echo "$changed" | head -30 | sed 's/^/    /'
+        # sed reads all of its input; "head" stops early, and the writer then
+        # dies of SIGPIPE on a long list (which "set -o pipefail" makes fatal)
+        echo "$changed" | sed -n '1,30s/^/    /p'
     fi
     if (( m > 0 )); then
         echo "  $m file(s) are no longer part of egs_brachy and will be removed (showing up to 30):"
-        echo "$stale" | head -30 | sed 's/^/    /'
+        echo "$stale" | sed -n '1,30s/^/    /p'
     fi
     echo "  The current copies are kept in a backup directory. Your own files are not touched."
     if (( EB_YES )); then return 0; fi

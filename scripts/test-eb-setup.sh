@@ -713,6 +713,154 @@ else
     bad "update without network: $out28"
 fi
 
+# 29) install never unpacks into a directory that holds something else, and a
+#     relative --install-dir gives an install that builds
+tmp29=$(mktemp -d)
+mkdir -p "$tmp29/boot/scripts" "$tmp29/pay" "$tmp29/mine/scripts"
+cp "$ROOT/eb-setup.sh" "$tmp29/boot/"; cp -R "$ROOT/scripts/lib" "$tmp29/boot/scripts/"
+pay29="$tmp29/pay/EGSnrc_CLRP"
+make_fake_tree "$pay29"
+rm -rf "$pay29/HEN_HOUSE/specs/t.conf" "$pay29/egs_home"
+mkdir -p "$pay29/HEN_HOUSE/scripts" "$pay29/HEN_HOUSE/log"
+echo 'release readme' > "$pay29/README.md"
+# the build fails unless it finds its config from where make runs
+printf 'all:\n\t@test -f "$$EGS_CONFIG"\n' > "$pay29/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
+# stand-in for configure: writes absolute paths, as the real one does
+cat > "$pay29/HEN_HOUSE/scripts/configure" <<'CONF'
+#!/bin/sh
+hh="$(cd "$(pwd)/$(dirname "$0")/.." && pwd)"
+printf 'my_machine = t\nHEN_HOUSE = %s/\n' "$hh" > "$hh/specs/t.conf"
+mkdir -p "$hh/../egs_home"
+printf 'EGS_HOME: %s/egs_home/\n' "$(cd "$hh/.." && pwd)" > "$hh/log/configure-1.log"
+CONF
+chmod +x "$pay29/HEN_HOUSE/scripts/configure"
+tar -czf "$tmp29/rel.tar.gz" -C "$tmp29/pay" EGSnrc_CLRP
+echo 'my project' > "$tmp29/mine/README.md"; echo mine > "$tmp29/mine/scripts/run.sh"
+out29=$(bash -c '
+    t="'"$tmp29"'"; cd "$t"
+    export HOME="$t/home" EB_MAX_REPO_ROOT_LEN=500
+    ./boot/eb-setup.sh install --yes --from-tarball "$t/rel.tar.gz" --install-dir "$t/mine" >"$t/log-a" 2>&1
+    echo "a:rc=$? $(grep -c "not an egs_brachy release tree" "$t/log-a") readme=$(cat "$t/mine/README.md") hh=$([[ -e "$t/mine/HEN_HOUSE" ]] && echo yes || echo no)"
+    ./boot/eb-setup.sh install --yes --from-tarball "$t/rel.tar.gz" --install-dir rel/inst >"$t/log-b" 2>&1
+    echo "b:rc=$? $(grep -c "install complete" "$t/log-b") list=$(grep -c "^README.md$" "$t/rel/inst/.eb-setup-release-files" 2>/dev/null)"
+    grep -q "EGS_CONFIG=\"$t/rel/inst/HEN_HOUSE/specs/t.conf\"" "$t/rel/inst/eb-env.sh" && echo "b-env:absolute"
+' 2>&1 || true)
+if echo "$out29" | grep -q '^a:rc=1 1 readme=my project hh=no$' \
+    && echo "$out29" | grep -q '^b:rc=0 1 list=1$' && echo "$out29" | grep -q '^b-env:absolute$'; then
+    ok 'install leaves an unrelated directory alone; a relative --install-dir works'
+else
+    bad "install destination: $out29 $(tail -n 5 "$tmp29"/log-* 2>/dev/null)"
+fi
+rm -rf "$tmp29"
+
+# 30) tarball update removes the files the new release no longer ships, from
+#     HEN_HOUSE and (through sync) from EGS_HOME, and nothing else
+tmp30=$(mktemp -d)
+inst30="$tmp30/inst"; eb30=HEN_HOUSE/user_codes/egs_brachy/egs_brachy
+make_fake_tree "$inst30"
+echo old > "$inst30/$eb30/dropped.cpp"; echo v1 > "$inst30/$eb30/version"
+mkdir -p "$inst30/HEN_HOUSE/data/olddir"; echo old > "$inst30/HEN_HOUSE/data/olddir/gone.dat"
+mkdir -p "$tmp30/pay"; cp -R "$inst30" "$tmp30/pay/EGSnrc_CLRP"; pay30="$tmp30/pay/EGSnrc_CLRP"
+# the installed release's list, as its tarball shipped it; with entries a
+# damaged list could have, which must never be acted on
+( cd "$inst30" && { find . -type f | sed 's|^\./||'; echo 'egs_home/my.egsinp'; echo '../outside.txt'; \
+    echo 'HEN_HOUSE/specs/t.conf'; } | LC_ALL=C sort > "$tmp30/list" && mv "$tmp30/list" .eb-setup-release-files )
+echo outside > "$tmp30/outside.txt"
+echo mine > "$inst30/egs_home/my.egsinp"; echo mine > "$inst30/HEN_HOUSE/data/my-own.dat"
+( cd "$inst30" && ./eb-setup.sh sync --yes >/dev/null 2>&1 ) || true
+rm -rf "$pay30/egs_home" "$pay30/$eb30/dropped.cpp" "$pay30/HEN_HOUSE/data" "$pay30/HEN_HOUSE/specs/t.conf"
+echo v2 > "$pay30/$eb30/version"; echo new > "$pay30/$eb30/added.cpp"
+tar -czf "$tmp30/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" -C "$tmp30/pay" EGSnrc_CLRP
+out30=$(bash -c '
+    t="'"$tmp30"'"; eb="'"$eb30"'"; cd "$t/inst"
+    ./eb-setup.sh update --yes --from-tarball "$t/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" >"$t/log" 2>&1
+    echo "rc:$? version=$(cat egs_home/egs_brachy/version)"
+    echo "hen_house:$([[ -e $eb/dropped.cpp ]] && echo kept || echo removed) $([[ -e HEN_HOUSE/data/olddir ]] && echo dir-kept || echo dir-removed)"
+    echo "egs_home:$([[ -e egs_home/egs_brachy/dropped.cpp ]] && echo kept || echo removed)"
+    echo "backup:$(cat .eb-setup/removed-*/$eb/dropped.cpp 2>/dev/null)"
+    echo "own:$(cat egs_home/my.egsinp) $(cat HEN_HOUSE/data/my-own.dat) $(cat "$t/outside.txt") conf=$(grep -c "^my_machine = t" HEN_HOUSE/specs/t.conf)"
+    echo "list:$(grep -c "dropped.cpp" .eb-setup-release-files) $(grep -c "added.cpp" .eb-setup-release-files)"
+' 2>&1 || true)
+if echo "$out30" | grep -q '^rc:0 version=v2$' \
+    && echo "$out30" | grep -q '^hen_house:removed dir-removed$' \
+    && echo "$out30" | grep -q '^egs_home:removed$' && echo "$out30" | grep -q '^backup:old$' \
+    && echo "$out30" | grep -q '^own:mine mine outside conf=1$' \
+    && echo "$out30" | grep -q '^list:0 1$'; then
+    ok 'tarball update removes files dropped from the release, keeps everything else'
+else
+    bad "tarball update, dropped files: $out30 $(tail -n 5 "$tmp30/log" 2>/dev/null)"
+fi
+rm -rf "$tmp30"
+
+# 31) git update: a stash that conflicts with the update is an error, not a
+#     silent success; submodules other than egs_brachy are not moved
+tmp31=$(mktemp -d)
+out31=$(
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=3
+    export GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+    export GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=tester
+    export GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2=tester@example.invalid
+    set +e
+    cd "$tmp31"
+    git init -q -b main eb.git
+    ( cd eb.git && mkdir egs_brachy && printf 'all:\n\t@true\n' > egs_brachy/Makefile \
+        && echo v1 > egs_brachy/version && git add -A && git commit -qm v1 )
+    git init -q -b main tool.git
+    ( cd tool.git && echo t1 > tool.txt && git add -A && git commit -qm t1 )
+    make_fake_tree "$tmp31/EGSnrc_CLRP.git"
+    up="$tmp31/EGSnrc_CLRP.git"; work="$tmp31/work"; sub=HEN_HOUSE/user_codes/egs_brachy
+    rm -rf "$up/$sub" "$up/egs_home" "$up/HEN_HOUSE/specs/t.conf"
+    ( cd "$up" && git init -q -b egs_brachy \
+        && cp "$ROOT/.gitignore" .gitignore && echo built-with >> .gitignore \
+        && echo tracked > notes.txt \
+        && git submodule -q add ../eb.git "$sub" && git submodule -q add ../tool.git third-party/tool \
+        && git add -A && git commit -qm one ) >/dev/null 2>&1
+    git clone -q --recurse-submodules "$up" "$work" >/dev/null 2>&1
+    printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$work" > "$work/HEN_HOUSE/specs/t.conf"
+    mkdir -p "$work/egs_home"
+    cd "$work"
+    # a commit of the user's in another submodule (detached, on no branch)
+    ( cd third-party/tool && echo mine > tool.txt && git commit -qam mine )
+    tool_before=$(git -C third-party/tool rev-parse HEAD)
+    # upstream and the user change the same line
+    ( cd "$up" && echo upstream > notes.txt && git commit -qam up )
+    echo local > notes.txt
+    ./eb-setup.sh update --stash --yes >"$tmp31/log" 2>&1
+    echo "rc=$? complete=$(grep -c 'update complete' "$tmp31/log") named=$(grep -c 'warning:   notes.txt' "$tmp31/log") stashes=$(git stash list | wc -l | tr -d ' ')"
+    [[ "$(git -C third-party/tool rev-parse HEAD)" == "$tool_before" ]] && echo "tool:unmoved" || echo "tool:moved"
+)
+if echo "$out31" | grep -q '^rc=1 complete=0 named=1 stashes=1$' && echo "$out31" | grep -q '^tool:unmoved$'; then
+    ok 'git update: a conflicting stash is reported as an error; other submodules stay'
+else
+    bad "git update, stash conflict: $out31 $(tail -n 8 "$tmp31/log" 2>/dev/null)"
+fi
+rm -rf "$tmp31"
+
+# 32) a sync with a long list of changed files gets past its preview
+tmp32=$(mktemp -d)
+make_fake_tree "$tmp32"
+dir32="$tmp32/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/lib/geometry/sources/some_long_directory_name"
+mkdir -p "$dir32"
+for k in $(seq 1 4000); do echo a > "$dir32/source_file_number_$k.geom"; done
+( cd "$tmp32" && ./eb-setup.sh sync --yes >/dev/null 2>&1 ) || true
+for f in "$dir32"/*; do echo b > "$f"; done
+out32=$(cd "$tmp32" && { ./eb-setup.sh sync --yes >"$tmp32/log" 2>&1; echo "rc=$?"; \
+    echo "shown=$(grep -c '^    lib/' "$tmp32/log") synced=$(cat egs_home/egs_brachy/lib/geometry/sources/some_long_directory_name/source_file_number_1.geom)"; })
+if echo "$out32" | grep -q '^rc=0$' && echo "$out32" | grep -q '^shown=30 synced=b$'; then
+    ok 'sync with 4000 changed files: preview of 30, sync done'
+else
+    bad "sync with a long preview: $out32 $(tail -n 3 "$tmp32/log" 2>/dev/null)"
+fi
+rm -rf "$tmp32"
+
+# 33) build-release-tarball.sh refuses a staging name that is a path
+out33=$(EB_INSTALL_TREE_NAME=../elsewhere "$ROOT/scripts/build-release-tarball.sh" 9.9.9-test 2>&1; echo "rc=$?")
+if echo "$out33" | grep -q 'must be a plain directory name' && echo "$out33" | grep -q '^rc=1$'; then
+    ok 'build-release-tarball.sh rejects a path in EB_INSTALL_TREE_NAME'
+else
+    bad "build-release-tarball.sh staging name: $out33"
+fi
+
 echo "---"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))

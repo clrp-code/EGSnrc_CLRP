@@ -50,9 +50,9 @@ _install_dest_configured() {
 }
 
 # What to do about a destination that already has something in it. Returns when
-# install may unpack into it: it is empty, or it holds a release tree from an
-# install that stopped before configure finished. Never a git checkout, and
-# never anything this installer did not put there.
+# install may unpack into it: it does not exist or is empty, or it holds a
+# release tree from an install that stopped before configure finished. Never a
+# git checkout, and never anything this installer did not put there.
 _install_check_dest() {
     local dest="$1"
     install_dest_taken "$dest" || return 0
@@ -64,7 +64,7 @@ _install_check_dest() {
         log "found an unfinished install in $dest — unpacking again and continuing"
         return 0
     fi
-    die "$dest already holds something that is not an egs_brachy release tree — choose another --install-dir"
+    die "$dest is not empty and holds something that is not an egs_brachy release tree — choose a new or empty --install-dir"
 }
 
 _cmd_install_from_tarball_file() {
@@ -86,7 +86,7 @@ _cmd_install_bootstrap() {
     check_mortran_path_lengths_for "$dest"
     if (( INSTALL_GIT )); then
         if install_dest_taken "$dest"; then
-            die "install dir already exists: $dest (use: eb-setup.sh update)"
+            die "install dir is not empty: $dest (to update an existing install: eb-setup.sh update)"
         fi
         log "cloning CLRP fork to $dest..."
         run git clone https://github.com/clrp-code/EGSnrc_CLRP.git "$dest"
@@ -118,7 +118,7 @@ _cmd_install_release_inplace() {
         log "release tree detected — in-place install"
     else
         if install_dest_taken "$dest"; then
-            die "install dir already exists: $dest (use: eb-setup.sh update)"
+            die "install dir is not empty: $dest (to update an existing install: eb-setup.sh update)"
         fi
         log "installing release tree to $dest"
         check_mortran_path_lengths_for "$dest"
@@ -134,7 +134,7 @@ _cmd_install_git_clone() {
     local dest
     dest="$(eb_install_dest)"
     if install_dest_taken "$dest"; then
-        die "install dir already exists: $dest"
+        die "install dir is not empty: $dest"
     fi
     check_mortran_path_lengths_for "$dest"
     log "cloning CLRP fork to $dest..."
@@ -196,6 +196,9 @@ _git_pull_release_branch() {
         || die "git pull failed in $REPO_ROOT — nothing was rebuilt. Fix it by hand (git -C \"$REPO_ROOT\" status), then run update again"
 }
 
+# Path of the egs_brachy submodule in EGSnrc_CLRP.
+EB_SUBMODULE_PATH="HEN_HOUSE/user_codes/egs_brachy"
+
 # Put the egs_brachy submodule on the commit EGSnrc_CLRP pins: that is the
 # version a release is made of. A submodule left on a branch by its user is a
 # development checkout and is not moved.
@@ -215,8 +218,10 @@ _git_update_submodule() {
         warn "(keep them with: git -C \"$EB_SUBMODULE\" switch -c my-work)"
         return 0
     fi
+    # only this submodule: the checks above looked at no other one, and update
+    # builds nothing from the others
     log "checking out the egs_brachy version pinned by EGSnrc_CLRP..."
-    run git -C "$REPO_ROOT" submodule update --init --recursive \
+    run git -C "$REPO_ROOT" submodule update --init --recursive -- "$EB_SUBMODULE_PATH" \
         || die "git submodule update failed in $REPO_ROOT — nothing was rebuilt"
 }
 
@@ -258,7 +263,8 @@ cmd_update() {
     ensure_egs_home_bin
     log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
-    pop_git_stashes
+    pop_git_stashes \
+        || die "the update itself is done, but your stashed changes were not restored (see above)"
     log "update complete"
     note_rebuild_other_codes
     emit_shell_setup
