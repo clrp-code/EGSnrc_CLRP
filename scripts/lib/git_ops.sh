@@ -56,20 +56,20 @@ _install_dest_configured() {
 
 # What to do about a destination that already has something in it. Returns when
 # install may unpack into it: it does not exist or is empty, or it holds a
-# release tree from an install that stopped before configure finished. Never a
-# git checkout, and never anything this installer did not put there.
+# tree that this installer was setting up and that configure did not finish
+# (it still has the installer's marker). Nothing else: a release tree without
+# the marker may be an install that was moved, or a tree with the user's edits.
 _install_check_dest() {
     local dest="$1"
     install_dest_taken "$dest" || return 0
     if _install_dest_configured "$dest"; then
         die "already installed in $dest (use: eb-setup.sh update)"
     fi
-    if [[ ! -e "$dest/.git" ]] \
-        && [[ -f "$dest/.eb-setup-unpacking" || -f "$dest/HEN_HOUSE/specs/release.mk" ]]; then
+    if [[ ! -e "$dest/.git" && -f "$dest/.eb-setup-unpacking" ]]; then
         log "found an unfinished install in $dest — unpacking again and continuing"
         return 0
     fi
-    die "$dest is not empty and holds something that is not an egs_brachy release tree — choose a new or empty --install-dir"
+    die "$dest is not empty — choose a new or empty --install-dir (to set up a release tree you unpacked yourself, run ./eb-setup.sh install inside it)"
 }
 
 _cmd_install_from_tarball_file() {
@@ -173,6 +173,8 @@ _cmd_install_finish() {
     else
         log "already configured: $EGS_CONFIG_RESOLVED"
     fi
+    # configured: from here on this is an installation, not an unfinished install
+    rm -f "${REPO_ROOT:?}/.eb-setup-unpacking"
     cmd_sync
     tarball_prune_downloads
     emit_shell_setup
@@ -201,37 +203,51 @@ _git_pull_release_branch() {
     remote="$(_git_release_remote)" \
         || die "no git remote in $REPO_ROOT points to EGSnrc_CLRP — cannot pull"
     log "pulling EGSnrc_CLRP (egs_brachy branch from $remote)..."
-    run git -C "$REPO_ROOT" pull --ff-only "$remote" egs_brachy \
+    # never let the pull move submodules (as it does with submodule.recurse
+    # set in the user's git config): that is decided in cmd_update
+    run git -C "$REPO_ROOT" -c submodule.recurse=false pull --no-recurse-submodules \
+        --ff-only "$remote" egs_brachy \
         || die "git pull failed in $REPO_ROOT — nothing was rebuilt. Fix it by hand (git -C \"$REPO_ROOT\" status), then run update again"
 }
 
 # Path of the egs_brachy submodule in EGSnrc_CLRP.
 EB_SUBMODULE_PATH="HEN_HOUSE/user_codes/egs_brachy"
 
-# Put the egs_brachy submodule on the commit EGSnrc_CLRP pins: that is the
-# version a release is made of. A submodule left on a branch by its user is a
-# development checkout and is not moved.
-_git_update_submodule() {
+# Is the egs_brachy submodule a checkout of the user's, which update and
+# install must not move? Says why when it is. A submodule on a branch is a
+# development checkout; a detached one with commits that are on no branch,
+# remote branch or tag would keep them only in the reflog if it were moved.
+# In update this must run before the pull.
+_git_submodule_is_users() {
     local sb=""
-    if [[ -e "$EB_SUBMODULE/.git" ]]; then sb="$(_git_branch "$EB_SUBMODULE")"; fi
+    [[ -e "$EB_SUBMODULE/.git" ]] || return 1
+    sb="$(_git_branch "$EB_SUBMODULE")"
     if [[ -n "$sb" && "$sb" != HEAD && "$sb" != unknown ]]; then
         warn "the egs_brachy submodule is on branch '$sb': leaving it there"
         warn "(to build the version EGSnrc_CLRP pins: git -C \"$REPO_ROOT\" submodule update)"
         return 0
     fi
-    # detached, with commits that exist nowhere else: moving it would leave
-    # them reachable only through the reflog
-    if [[ -n "$sb" && -z "$(git -C "$EB_SUBMODULE" branch -a --contains HEAD 2>/dev/null \
-            | grep -v 'HEAD detached' || true)" ]]; then
+    # asked of the refs, not of "git branch" output, which is translated
+    if [[ -z "$(git -C "$EB_SUBMODULE" for-each-ref --contains HEAD \
+            refs/heads refs/remotes refs/tags 2>/dev/null)" ]]; then
         warn "the egs_brachy submodule has commits of yours that are on no branch: leaving it as it is"
         warn "(keep them with: git -C \"$EB_SUBMODULE\" switch -c my-work)"
         return 0
     fi
-    # only this submodule: the checks above looked at no other one, and update
-    # builds nothing from the others
+    return 1
+}
+
+# Put the egs_brachy submodule on the commit EGSnrc_CLRP pins: that is the
+# version a release is made of. Only this submodule: the check above looked at
+# no other one, and nothing is built from the others.
+_git_move_submodule() {
     log "checking out the egs_brachy version pinned by EGSnrc_CLRP..."
     run git -C "$REPO_ROOT" submodule update --init --recursive -- "$EB_SUBMODULE_PATH" \
         || die "git submodule update failed in $REPO_ROOT — nothing was built"
+}
+
+_git_update_submodule() {
+    _git_submodule_is_users || _git_move_submodule
 }
 
 cmd_update() {
@@ -257,8 +273,15 @@ cmd_update() {
     enforce_tier1_git_policy
     # stashed changes are given back by the EXIT handler, also when a step fails
     if (( STASH )); then stash_git_repos; fi
+    # looked at before the pull, while the submodule is as the user left it
+    local move_sub=1
+    if _git_submodule_is_users; then move_sub=0; fi
     _git_pull_release_branch
-    _git_update_submodule
+    if (( move_sub )); then _git_move_submodule; fi
+    # the user's changes go back before the builds: what is built and synced
+    # is the checkout as they will see it
+    pop_git_stashes \
+        || die "your stashed changes were not put back (see above) — nothing was rebuilt. Sort this out, then run update again"
     ensure_config_egspp_lib
     # build with this tree's config, whatever the calling shell has set
     export_egs_env
@@ -272,8 +295,6 @@ cmd_update() {
     ensure_egs_home_bin
     log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
-    pop_git_stashes \
-        || die "the update itself is done, but your stashed changes were not restored (see above)"
     log "update complete"
     note_rebuild_other_codes
     emit_shell_setup

@@ -318,13 +318,16 @@ tarball_record_release_files() {
     _release_file_list "${TARBALL_PAYLOAD_ROOT:?}" > "${REPO_ROOT:?}/$EB_RELEASE_FILES"
 }
 
-# After the new release has been merged in: files of the installed release
-# that the new one no longer ships would stay in HEN_HOUSE (and sync would go
-# on copying them to EGS_HOME). Move them to a backup directory in the tree.
+# Files of the installed release that the new one no longer ships would stay
+# in HEN_HOUSE (and sync would go on copying them to EGS_HOME). Move them to a
+# backup directory in the tree. This runs before the new release is merged in:
+# where a directory of the old release is a file in the new one, the merge
+# cannot replace it until it is empty.
 # An install made before this list existed has nothing to compare with: its
-# files stay, and the list is written for the next update.
+# files stay, and the list is written after the merge, for the next update.
 tarball_remove_dropped_files() {
     local src="${TARBALL_PAYLOAD_ROOT:?}" dst="${REPO_ROOT:?}" old bak f n=0
+    if (( DRY_RUN )); then return 0; fi
     old="$dst/$EB_RELEASE_FILES"
     if [[ -f "$old" ]]; then
         bak="$dst/.eb-setup/removed-$(date +%Y%m%d-%H%M%S)"
@@ -341,7 +344,6 @@ tarball_remove_dropped_files() {
             log "$n file(s) that this release no longer ships were moved to $bak"
         fi
     fi
-    tarball_record_release_files
 }
 
 # Merge the release tree into an existing install, keeping what configure and
@@ -384,13 +386,13 @@ tarball_extract_install_dir() {
         return 0
     fi
     mkdir -p "$dest"
-    # marks a tree that is being unpacked, so that a later install can tell an
-    # interrupted one from a directory that holds something else
+    # marks a tree this installer is setting up, so that a later install can
+    # tell an interrupted one from a directory that holds something else
     : > "$dest/.eb-setup-unpacking"
     run rsync -a "${TARBALL_PAYLOAD_ROOT}/" "$dest/"
     REPO_ROOT="$dest"
     tarball_record_release_files
-    rm -f "$dest/.eb-setup-unpacking"
+    # (the marker stays until configure has succeeded: see _cmd_install_finish)
     # the tree is in place: the extracted copy is not needed any more
     tarball_cleanup_temp
     HEN_HOUSE="${dest%/}/HEN_HOUSE"
@@ -413,12 +415,13 @@ cmd_update_from_tarball() {
         mkdir -p "$(dirname "$(_update_incomplete_marker)")"
         : > "$(_update_incomplete_marker)"
     fi
+    tarball_remove_dropped_files
     tarball_apply_to_repo
     if (( DRY_RUN )); then
         log "dry-run complete (skipped egs++ rebuild and sync)"
         return 0
     fi
-    tarball_remove_dropped_files
+    tarball_record_release_files
     if [[ -f "${TARBALL_PAYLOAD_ROOT}/HEN_HOUSE/specs/release.mk" ]]; then
         mkdir -p "${HEN_HOUSE%/}/specs"
         run cp "${TARBALL_PAYLOAD_ROOT}/HEN_HOUSE/specs/release.mk" \

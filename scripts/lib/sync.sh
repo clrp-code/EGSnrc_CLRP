@@ -18,7 +18,7 @@ EB_SYNC_RSYNC_OPTS=(-rlpgoD --checksum --exclude='eb_tests/**/results/')
 
 # Files shipped by the source tree, relative paths, sorted.
 _sync_source_files() {
-    (cd "$1" && find . -type f ! -path './eb_tests/*/results/*' | sed 's|^\./||' | LC_ALL=C sort)
+    (cd "$1" && find . \( -type f -o -type l \) ! -path './eb_tests/*/results/*' | sed 's|^\./||' | LC_ALL=C sort)
 }
 
 # Files a previous sync installed that the source no longer has and that are
@@ -28,7 +28,7 @@ _sync_stale_files() {
     [[ -f "$dst/$EB_SYNC_MANIFEST" ]] || return 0
     LC_ALL=C comm -23 <(LC_ALL=C sort "$dst/$EB_SYNC_MANIFEST") <(_sync_source_files "$src") \
         | while IFS= read -r f; do
-            if [[ -n "$f" && -f "$dst/$f" ]]; then echo "$f"; fi
+            if [[ -n "$f" ]] && [[ -f "$dst/$f" || -L "$dst/$f" ]]; then echo "$f"; fi
         done
 }
 
@@ -85,14 +85,18 @@ sync_egs_brachy_from_henhouse() {
     bak="${dst%/}.pre-sync-$(date +%Y%m%d-%H%M%S)"
     stale="$(_sync_stale_files "$src" "$dst")"
     log "syncing egs_brachy to EGS_HOME..."
-    rsync "${EB_SYNC_RSYNC_OPTS[@]}" --backup --backup-dir="$bak" "$src/" "$dst/"
+    # stale files first: where a directory of the old version is a file in the
+    # new one, the copy cannot replace it until it is empty
     if [[ -n "$stale" ]]; then
         while IFS= read -r f; do
-            [[ -n "$f" && -f "$dst/$f" ]] || continue
+            [[ -n "$f" ]] || continue
+            [[ -f "$dst/$f" || -L "$dst/$f" ]] || continue
             mkdir -p "$bak/$(dirname "$f")"
             mv "$dst/$f" "$bak/$f"
+            (cd "$dst" && rmdir -p "$(dirname "$f")" 2>/dev/null) || true
         done <<<"$stale"
     fi
+    rsync "${EB_SYNC_RSYNC_OPTS[@]}" --backup --backup-dir="$bak" "$src/" "$dst/"
     _sync_source_files "$src" > "$dst/$EB_SYNC_MANIFEST"
     rmdir "$bak" 2>/dev/null || true      # nothing was replaced
     if [[ -d "$bak" ]]; then

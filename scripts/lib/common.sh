@@ -37,7 +37,7 @@ EB_MAX_REPO_ROOT_LEN="${EB_MAX_REPO_ROOT_LEN:-42}"
 
 log()  { printf 'eb-setup: %s\n' "$*"; }
 warn() { printf 'eb-setup: warning: %s\n' "$*" >&2; }
-die()  { printf 'eb-setup: error: %s\n' "$*" >&2; exit "${2:-1}"; }
+die()  { printf 'eb-setup: error: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 need_cmd() {
     command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
@@ -143,7 +143,8 @@ Commands:
   help      Show this message
 
 Options (global):
-  --install-dir PATH   Install tree (default: ~/EGSnrc_CLRP)
+  --install-dir PATH   install: where the new tree goes (default: ~/EGSnrc_CLRP)
+                       other commands: the installed tree to work on
   --egs-home PATH      EGS_HOME to use: offered by configure on install, and the
                        copy that sync and update work on (default: the one in use)
   --from-tarball PATH  Use a local EGSnrc_CLRP-egs_brachy-VERSION.tar.gz (install or update)
@@ -151,8 +152,10 @@ Options (global):
   --non-interactive    Run configure.expect where applicable (needs the expect command)
   --yes                Do not ask before sync overwrites files in EGS_HOME/egs_brachy
   --dry-run            Print planned commands without changing anything
-  --strict             Abort git update if the repo tree has uncommitted changes
-  --stash              Stash uncommitted changes before git update, restore after
+  --strict             Also stop a git update when the checkout has untracked files
+                       (other than the config files written by configure)
+  --stash              Stash uncommitted changes for the git pull, then put them
+                       back before the rebuild (the build includes them)
 
 install
   From bootstrap tarball (eb-setup.sh only): download latest release → ~/EGSnrc_CLRP
@@ -233,6 +236,16 @@ _abs_path() {
     p="$(expand_user_path "$1")"
     [[ "$p" == /* ]] || p="$PWD/${p#./}"
     echo "$p"
+}
+
+# For every command but install, --install-dir names the tree to work on (for
+# install it is where the new tree goes). Without this, a command run from the
+# bootstrap installer would silently work on the tree it remembers instead.
+select_tree_from_install_dir() {
+    [[ -n "$INSTALL_DIR" && "$EB_CMD" != install ]] || return 0
+    [[ -d "$INSTALL_DIR/HEN_HOUSE" ]] \
+        || die "no EGSnrc_CLRP tree in $INSTALL_DIR (--install-dir)"
+    EB_TARGET_ROOT="${INSTALL_DIR%/}"
 }
 
 # Read EGS_HOME recorded by configure/finalize, from the newest log that has one.

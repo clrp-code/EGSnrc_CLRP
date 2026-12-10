@@ -7,7 +7,13 @@ _git_tracked_clean() {
     git -C "$1" diff --quiet --ignore-submodules 2>/dev/null \
         && git -C "$1" diff --cached --quiet --ignore-submodules 2>/dev/null
 }
-_git_has_untracked() { [[ -n "$(git -C "$1" ls-files --others --exclude-standard 2>/dev/null)" ]]; }
+# Untracked files, without the ones every configured checkout has: configure
+# writes its config files into the tree, and they are not ignored by git.
+_git_untracked_files() {
+    git -C "$1" ls-files --others --exclude-standard 2>/dev/null \
+        | grep -Ev -e '^HEN_HOUSE/specs/[^/]*\.conf$' -e '^HEN_HOUSE/egs\+\+/view/Makefile_[^/]*$' || true
+}
+_git_has_untracked() { [[ -n "$(_git_untracked_files "$1")" ]]; }
 
 _git_dirty_kind() {
     local repo="$1"
@@ -42,10 +48,10 @@ enforce_tier1_git_policy() {
         fi
         if [[ "$kind" == untracked ]]; then
             if (( STRICT )); then
-                git -C "$repo" ls-files --others --exclude-standard | sed 's/^/  /'
+                _git_untracked_files "$repo" | sed 's/^/  /'
                 die "aborting: ${label} has untracked files (--strict)" 2
             fi
-            warn "${label} has untracked files only (continuing)"
+            warn "${label} has untracked files (continuing; --strict stops here)"
         fi
     done < <(_git_update_repos)
 }
@@ -92,7 +98,10 @@ pop_git_stashes() {
         if [[ -z "$idx" ]]; then
             failed=1
             warn "could not find the stash with your changes in $repo; see:  git -C \"$repo\" stash list"
-        elif ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
+        elif ! git -C "$repo" stash pop --index "stash@{$((idx - 1))}" >/dev/null 2>&1 \
+            && ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
+            # (--index puts staged changes back as staged; when that cannot
+            # be done, they come back unstaged)
             failed=1
             warn "your stashed changes in $repo could not be put back cleanly"
             if [[ -n "$(git -C "$repo" diff --name-only --diff-filter=U 2>/dev/null)" ]]; then
