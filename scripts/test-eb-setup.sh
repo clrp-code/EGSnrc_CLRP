@@ -129,15 +129,21 @@ tmp9=$(mktemp -d)
 mkdir -p "$tmp9/HEN_HOUSE/specs" "$tmp9/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
 cp "$ROOT/eb-setup.sh" "$tmp9/"; cp -R "$ROOT/scripts" "$tmp9/"
 touch "$tmp9/HEN_HOUSE/specs/unix.spec" "$tmp9/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
-( cd "$tmp9" && export GIT_CONFIG_GLOBAL=/dev/null && git init -q \
-    && git add -A && git -c user.name=tester -c user.email=tester@example.invalid commit -qm one ) >/dev/null 2>&1
+( export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=tester GIT_AUTHOR_EMAIL=tester@example.invalid \
+         GIT_COMMITTER_NAME=tester GIT_COMMITTER_EMAIL=tester@example.invalid
+  # egs_brachy is a repository of its own, as the submodule is
+  cd "$tmp9/HEN_HOUSE/user_codes/egs_brachy" && git init -q && git add -A && git commit -qm eb \
+    && cd "$tmp9" && git init -q && git add -A && git commit -qm one ) >/dev/null 2>&1
+clrp9="$(git -C "$tmp9" rev-parse --short=7 HEAD 2>/dev/null || true)"
+eb9="$(git -C "$tmp9/HEN_HOUSE/user_codes/egs_brachy" rev-parse --short=7 HEAD 2>/dev/null || true)"
 rm_out="$("$tmp9/scripts/build-release-tarball.sh" 9.9.9-test 2>&1)" || true
 rel_mk="$tmp9/dist/EGSnrc_CLRP/HEN_HOUSE/specs/release.mk"
 list9="$(tar -xzOf "$tmp9/dist/EGSnrc_CLRP-egs_brachy-9.9.9-test.tar.gz" EGSnrc_CLRP/.eb-setup-release-files 2>/dev/null || true)"
 if [[ -f "$rel_mk" ]] \
     && grep -q 'EGS_RELEASE.*9.9.9-test' "$rel_mk" \
-    && grep -Eq 'EGS_CLRP_HASH.*[0-9a-f]{7}' "$rel_mk" \
-    && grep -Eq 'EGS_BRACHY_HASH.*[0-9a-f]{7}' "$rel_mk" \
+    && [[ -n "$clrp9" && -n "$eb9" && "$clrp9" != "$eb9" ]] \
+    && grep -q "EGS_CLRP_HASH.*$clrp9" "$rel_mk" \
+    && grep -q "EGS_BRACHY_HASH.*$eb9" "$rel_mk" \
     && grep -qx 'eb-setup.sh' <<<"$list9" && grep -qx 'HEN_HOUSE/specs/release.mk' <<<"$list9" \
     && grep -qx 'HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile' <<<"$list9" \
     && ! grep -q '^dist/\|^\.git/' <<<"$list9"; then
@@ -671,6 +677,11 @@ out27=$(bash -c '
     # stops at configure (the stand-in tree has none), after unpacking
     ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/unfinished" 2>&1 | grep -c "unfinished install" | sed "s/^/a:/"
     echo "a-file:$(cat "$t/unfinished/HEN_HOUSE/file")"
+    [[ -e "$t/unfinished/.eb-setup-unpacking" ]] && echo "a-marker:kept"
+    # a first install that stops at configure, then a second one: it resumes
+    ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/fresh" >/dev/null 2>&1
+    [[ -e "$t/fresh/.eb-setup-unpacking" ]] && echo "f-marker:kept"
+    ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/fresh" 2>&1 | grep -c "unfinished install" | sed "s/^/f:/"
     ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/checkout" 2>&1 | grep -c "is not empty" | sed "s/^/b:/"
     echo "b-file:$(cat "$t/checkout/HEN_HOUSE/file")"
     ./eb-setup.sh install --from-tarball "$t/rel.tar.gz" --install-dir "$t/moved" 2>&1 | grep -c "is not empty" | sed "s/^/e:/"
@@ -686,6 +697,8 @@ out27=$(bash -c '
     [[ -e "$t/never" ]] && echo "dry:created" || echo "dry:nothing"
 ' 2>&1 || true)
 if echo "$out27" | grep -q '^a:1$' && echo "$out27" | grep -q '^a-file:shipped$' \
+    && echo "$out27" | grep -q '^a-marker:kept$' \
+    && echo "$out27" | grep -q '^f-marker:kept$' && echo "$out27" | grep -q '^f:1$' \
     && echo "$out27" | grep -q '^b:1$' && echo "$out27" | grep -q '^b-file:mine$' \
     && echo "$out27" | grep -q '^c:1$' \
     && echo "$out27" | grep -q '^e:1$' && echo "$out27" | grep -q '^e-file:edited$' \
@@ -897,7 +910,7 @@ out34=$(
     rm -rf "$up/$sub" "$up/egs_home" "$up/HEN_HOUSE/specs/t.conf"
     ( cd "$up" && git init -q -b egs_brachy \
         && cp "$ROOT/.gitignore" .gitignore && echo built-with >> .gitignore \
-        && echo tracked > notes.txt \
+        && echo tracked > notes.txt && printf 'l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n' > lines.txt \
         && git submodule -q add ../eb.git "$sub" && git add -A && git commit -qm one ) >/dev/null 2>&1
     git clone -q --recurse-submodules "$up" "$work" >/dev/null 2>&1
     printf 'my_machine = t\nHEN_HOUSE = %s/HEN_HOUSE/\n' "$work" > "$work/HEN_HOUSE/specs/t.conf"
@@ -935,9 +948,36 @@ out34=$(
     ./eb-setup.sh update --stash --yes >"$tmp34/log-d" 2>&1
     echo "d:rc=$? built=$(cat egs_home/egs_brachy/version) new=$(cat egs_home/egs_brachy/new.txt 2>/dev/null) notes=[$(git status --short notes.txt)] stashes=$(git stash list | wc -l | tr -d ' ')"
 
-    # e) --strict: the config written by configure is untracked in every
-    #    configured checkout and does not count; any other untracked file does
-    git -C "$sub" checkout -q egs_brachy/version; git commit -qm staged
+    git -C "$sub" checkout -q egs_brachy/version; git reset -q --hard
+
+    # f) EGSnrc_CLRP pins an egs_brachy commit that is on no branch or tag
+    #    (only on a pull request ref): it is not the user's, and the next
+    #    update moves the submodule on
+    ( cd "$tmp34/eb.git" && git config uploadpack.allowAnySHA1InWant true && git checkout -q --detach \
+        && echo v5 > egs_brachy/version && git commit -qam v5 && git update-ref refs/pull/1/head HEAD \
+        && git checkout -q main ) >/dev/null 2>&1
+    pr=$(git -C "$tmp34/eb.git" rev-parse refs/pull/1/head)
+    ( cd "$up" && git -C "$sub" fetch -q origin refs/pull/1/head && git -C "$sub" checkout -q "$pr" \
+        && git commit -qam pin ) >/dev/null 2>&1
+    ./eb-setup.sh update --yes >"$tmp34/log-f1" 2>&1
+    echo "f1:rc=$? built=$(cat egs_home/egs_brachy/version)"
+    ( cd "$tmp34/eb.git" && echo v6 > egs_brachy/version && git commit -qam v6 ) >/dev/null 2>&1
+    ( cd "$up" && git -C "$sub" fetch -q origin main && git -C "$sub" checkout -q FETCH_HEAD \
+        && git commit -qam pin2 ) >/dev/null 2>&1
+    ./eb-setup.sh update --yes >"$tmp34/log-f2" 2>&1
+    echo "f2:rc=$? built=$(cat egs_home/egs_brachy/version) warned=$(grep -c 'on no branch' "$tmp34/log-f2")"
+
+    # g) a staged change two lines from one the update makes: git merges it
+    #    into the file but cannot stage it again, and update says so
+    sed 's/^l4$/l4 mine/' lines.txt > lines.new && mv lines.new lines.txt; git add lines.txt
+    ( cd "$up" && sed 's/^l2$/l2 up/' lines.txt > lines.new && mv lines.new lines.txt && git commit -qam lines ) >/dev/null 2>&1
+    ./eb-setup.sh update --stash --yes >"$tmp34/log-g" 2>&1
+    echo "g:rc=$? said=$(grep -c 'no longer staged' "$tmp34/log-g") lines=[$(git status --short lines.txt)] l2=$(sed -n 2p lines.txt) l4=$(sed -n 4p lines.txt)"
+    git reset -q --hard
+
+    # e) --strict: the files written by configure are untracked in every
+    #    configured checkout and do not count; any other untracked file does
+    mkdir -p HEN_HOUSE/egs++/view; echo x > HEN_HOUSE/egs++/view/Makefile_t
     ./eb-setup.sh update --strict --yes >"$tmp34/log-e1" 2>&1; echo "e1:rc=$?"
     echo junk > junk.txt
     ./eb-setup.sh update --strict --yes >"$tmp34/log-e2" 2>&1
@@ -946,6 +986,8 @@ out34=$(
 if echo "$out34" | grep -q '^a:rc=0 warned=1 kept$' && echo "$out34" | grep -q '^b:rc=0 warned=1 kept$' \
     && echo "$out34" | grep -q '^c:rc=0 warned=1 kept$' \
     && echo "$out34" | grep -q '^d:rc=0 built=local new=new notes=\[M  notes.txt\] stashes=0$' \
+    && echo "$out34" | grep -q '^f1:rc=0 built=v5$' && echo "$out34" | grep -q '^f2:rc=0 built=v6 warned=0$' \
+    && echo "$out34" | grep -q '^g:rc=0 said=1 lines=\[ M lines.txt\] l2=l2 up l4=l4 mine$' \
     && echo "$out34" | grep -q '^e1:rc=0$' && echo "$out34" | grep -q '^e2:rc=2 1 listed=1$'; then
     ok "git update: the user's submodule commits stay, --stash is built in, --strict works"
 else
@@ -968,10 +1010,18 @@ out35=$(bash -c '
     t="'"$tmp35"'"; cd "$t/boot"; export HOME="$t/home"
     ./eb-setup.sh update --yes --install-dir "$t/two" --from-tarball "$t/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" >"$t/log" 2>&1
     echo "rc=$? one=[$(cat "$t/one/egs_home/egs_brachy/version" 2>/dev/null)] two=[$(cat "$t/two/egs_home/egs_brachy/version" 2>/dev/null)]"
+    ./eb-setup.sh check --install-dir "$t/two" 2>&1 | grep -c "$t/two/HEN_HOUSE/specs/t.conf" | sed "s/^/check:/"
+    echo more > "$t/two/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/more.txt"
+    ./eb-setup.sh sync --yes --install-dir "$t/two" >/dev/null 2>&1
+    echo "sync:rc=$? two=[$(cat "$t/two/egs_home/egs_brachy/more.txt" 2>/dev/null)] one=[$(ls "$t/one/egs_home" | tr -d "\n")]"
+    # a relative path is stored in its plain absolute form
+    ( cd "$t/one" && "$t/boot/eb-setup.sh" env --dry-run --install-dir ../two 2>&1 | grep "export EGS_CONFIG=" | head -1 | sed "s|$t|T|;s/^ *//" )
     ./eb-setup.sh update --yes --install-dir "$t/nowhere" --from-tarball "$t/EGSnrc_CLRP-egs_brachy-2.0.tar.gz" 2>&1 | grep -c "no EGSnrc_CLRP tree in" | sed "s/^/missing:/"
 ' 2>&1 || true)
-if echo "$out35" | grep -q '^rc=0 one=\[\] two=\[v2\]$' && echo "$out35" | grep -q '^missing:1$'; then
-    ok 'update --install-dir works on the tree it names'
+if echo "$out35" | grep -q '^rc=0 one=\[\] two=\[v2\]$' && echo "$out35" | grep -q '^missing:1$' \
+    && echo "$out35" | grep -Eq '^check:[1-9]' && echo "$out35" | grep -q '^sync:rc=0 two=\[more\] one=\[\]$' \
+    && echo "$out35" | grep -q '^export EGS_CONFIG="T/two/HEN_HOUSE/specs/t.conf"$'; then
+    ok '--install-dir on update, check, sync and env works on the tree it names'
 else
     bad "update --install-dir: $out35 $(tail -n 5 "$tmp35/log" 2>/dev/null)"
 fi
@@ -992,6 +1042,81 @@ if echo "$out36" | grep -q '^first:0 link$' && echo "$out36" | grep -q '^second:
     ok 'sync removes a symlink dropped from egs_brachy'
 else
     bad "sync and a dropped symlink: $out36"
+fi
+
+# 37) a configure that fails after it has written its config: the install is
+#     still unfinished (the marker stays), install runs configure again, and a
+#     later update clears the marker so that the tree is never unpacked over
+tmp37=$(mktemp -d)
+mkdir -p "$tmp37/boot/scripts" "$tmp37/pay"
+cp "$ROOT/eb-setup.sh" "$tmp37/boot/"; cp -R "$ROOT/scripts/lib" "$tmp37/boot/scripts/"
+pay37="$tmp37/pay/EGSnrc_CLRP"
+make_fake_tree "$pay37"
+rm -rf "$pay37/HEN_HOUSE/specs/t.conf" "$pay37/egs_home"
+mkdir -p "$pay37/HEN_HOUSE/scripts" "$pay37/HEN_HOUSE/log"
+echo shipped > "$pay37/HEN_HOUSE/file"
+# stand-in for configure: writes its config, then fails on request
+cat > "$pay37/HEN_HOUSE/scripts/configure" <<'CONF'
+#!/bin/sh
+hh="$(cd "$(pwd)/$(dirname "$0")/.." && pwd)"
+printf 'my_machine = t\nHEN_HOUSE = %s/\n' "$hh" > "$hh/specs/t.conf"
+mkdir -p "$hh/../egs_home"
+printf 'EGS_HOME: %s/egs_home/\n' "$(cd "$hh/.." && pwd)" > "$hh/log/configure-1.log"
+echo ran >> "$hh/log/configure-runs"
+[ -z "$EB_TEST_CONFIGURE_FAIL" ] || exit 1
+CONF
+chmod +x "$pay37/HEN_HOUSE/scripts/configure"
+tar -czf "$tmp37/EGSnrc_CLRP-egs_brachy-1.0.tar.gz" -C "$tmp37/pay" EGSnrc_CLRP
+out37=$(bash -c '
+    t="'"$tmp37"'"; cd "$t/boot"; tb="$t/EGSnrc_CLRP-egs_brachy-1.0.tar.gz"
+    export HOME="$t/home" EB_MAX_REPO_ROOT_LEN=500
+    m() { [[ -e "$1/.eb-setup-unpacking" ]] && echo marker || echo nomarker; }
+    # a) configure fails late; a dry run changes nothing; install again finishes
+    EB_TEST_CONFIGURE_FAIL=1 ./eb-setup.sh install --yes --from-tarball "$tb" --install-dir "$t/a" >"$t/log-a1" 2>&1
+    echo "a1:rc=$? $(m "$t/a") conf=$([[ -f "$t/a/HEN_HOUSE/specs/t.conf" ]] && echo yes || echo no)"
+    ./eb-setup.sh install --dry-run --from-tarball "$tb" --install-dir "$t/a" >/dev/null 2>&1
+    echo "a2:$(m "$t/a")"
+    ./eb-setup.sh install --yes --from-tarball "$tb" --install-dir "$t/a" >"$t/log-a3" 2>&1
+    echo "a3:rc=$? $(m "$t/a") runs=$(grep -c ran "$t/a/HEN_HOUSE/log/configure-runs") again=$(grep -c "running it again" "$t/log-a3")"
+    # b) configure fails late, the user goes on with update: the marker goes,
+    #    and the tree, moved and edited, is not taken for an unfinished install
+    EB_TEST_CONFIGURE_FAIL=1 ./eb-setup.sh install --yes --from-tarball "$tb" --install-dir "$t/b" >/dev/null 2>&1
+    ( cd "$t/b" && ./eb-setup.sh update --yes --from-tarball "$tb" >"$t/log-b1" 2>&1; echo "b1:rc=$? $(m "$t/b")" )
+    echo edited > "$t/b/HEN_HOUSE/file"; mv "$t/b" "$t/b-moved"
+    ./eb-setup.sh install --yes --from-tarball "$tb" --install-dir "$t/b-moved" >"$t/log-b2" 2>&1
+    echo "b2:rc=$? $(grep -c "is not empty" "$t/log-b2") file=$(cat "$t/b-moved/HEN_HOUSE/file")"
+' 2>&1 || true)
+if echo "$out37" | grep -q '^a1:rc=1 marker conf=yes$' && echo "$out37" | grep -q '^a2:marker$' \
+    && echo "$out37" | grep -q '^a3:rc=0 nomarker runs=2 again=1$' \
+    && echo "$out37" | grep -q '^b1:rc=0 nomarker$' \
+    && echo "$out37" | grep -q '^b2:rc=1 1 file=edited$'; then
+    ok 'install after a late configure failure: finished by install, or cleared by update'
+else
+    bad "late configure failure: $out37 $(tail -n 4 "$tmp37"/log-* 2>/dev/null)"
+fi
+rm -rf "$tmp37"
+
+# 38) sync: a directory that is a file in the new version, with a file of the
+#     user's in it, stops sync with a message; nothing of the user's is touched
+tmp38=$(mktemp -d)
+make_fake_tree "$tmp38"
+src38="$tmp38/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
+mkdir -p "$src38/sw"; echo a > "$src38/sw/a.h"
+out38=$(cd "$tmp38" && {
+    ./eb-setup.sh sync --yes >/dev/null 2>&1
+    echo mine > egs_home/egs_brachy/sw/mine.egsinp
+    rm -rf "$src38/sw"; echo 'a file' > "$src38/sw"
+    ./eb-setup.sh sync --yes >"$tmp38/log" 2>&1
+    echo "blocked:rc=$? $(grep -c 'move them somewhere else' "$tmp38/log") mine=$(cat egs_home/egs_brachy/sw/mine.egsinp)"
+    mv egs_home/egs_brachy/sw/mine.egsinp egs_home/
+    ./eb-setup.sh sync --yes >/dev/null 2>&1
+    echo "after:rc=$? sw=$(cat egs_home/egs_brachy/sw) mine=$(cat egs_home/mine.egsinp)"
+})
+rm -rf "$tmp38"
+if echo "$out38" | grep -q '^blocked:rc=1 1 mine=mine$' && echo "$out38" | grep -q '^after:rc=0 sw=a file mine=mine$'; then
+    ok "sync stops, with a message, at a directory of the user's that is now a file"
+else
+    bad "sync and a directory in the way: $out38"
 fi
 
 echo "---"

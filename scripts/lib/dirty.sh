@@ -88,7 +88,7 @@ stash_git_repos() {
 # Returns 1 when a stash could not be given back cleanly. Git keeps such a
 # stash, so nothing is lost.
 pop_git_stashes() {
-    local repo sha idx i failed=0 n=${#EB_STASH_REFS[@]}
+    local repo sha idx i ref failed=0 n=${#EB_STASH_REFS[@]}
     (( n > 0 )) || return 0
     for (( i=n-1; i>=0; i-- )); do
         repo="${EB_STASH_REFS[$i]%%|*}"; sha="${EB_STASH_REFS[$i]#*|}"
@@ -98,10 +98,16 @@ pop_git_stashes() {
         if [[ -z "$idx" ]]; then
             failed=1
             warn "could not find the stash with your changes in $repo; see:  git -C \"$repo\" stash list"
-        elif ! git -C "$repo" stash pop --index "stash@{$((idx - 1))}" >/dev/null 2>&1 \
-            && ! git -C "$repo" stash pop "stash@{$((idx - 1))}" >/dev/null 2>&1; then
-            # (--index puts staged changes back as staged; when that cannot
-            # be done, they come back unstaged)
+        elif ref="stash@{$((idx - 1))}"; git -C "$repo" stash pop --index "$ref" >/dev/null 2>&1; then
+            :   # staged changes are staged again
+        elif git -C "$repo" stash pop "$ref" >/dev/null 2>&1; then
+            # git could not put the staged part back as staged (the update
+            # touched the same files). A stash holds the index as its second
+            # parent: say so only when something was staged.
+            if ! git -C "$repo" diff --quiet "$sha^1" "$sha^2" 2>/dev/null; then
+                warn "changes you had staged in $repo are back, but no longer staged (git add them again)"
+            fi
+        else
             failed=1
             warn "your stashed changes in $repo could not be put back cleanly"
             if [[ -n "$(git -C "$repo" diff --name-only --diff-filter=U 2>/dev/null)" ]]; then

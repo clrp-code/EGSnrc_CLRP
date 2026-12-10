@@ -388,7 +388,7 @@ tarball_extract_install_dir() {
     mkdir -p "$dest"
     # marks a tree this installer is setting up, so that a later install can
     # tell an interrupted one from a directory that holds something else
-    : > "$dest/.eb-setup-unpacking"
+    : > "$dest/$EB_INSTALL_MARKER"
     run rsync -a "${TARBALL_PAYLOAD_ROOT}/" "$dest/"
     REPO_ROOT="$dest"
     tarball_record_release_files
@@ -416,6 +416,10 @@ cmd_update_from_tarball() {
         : > "$(_update_incomplete_marker)"
     fi
     tarball_remove_dropped_files
+    if (( ! DRY_RUN )); then
+        _release_file_list "$TARBALL_PAYLOAD_ROOT" | _release_removable \
+            | stop_if_directory_in_the_way "$REPO_ROOT" "eb-setup.sh update"
+    fi
     tarball_apply_to_repo
     if (( DRY_RUN )); then
         log "dry-run complete (skipped egs++ rebuild and sync)"
@@ -441,6 +445,7 @@ cmd_update_from_tarball() {
     rm -f "$(_update_incomplete_marker)"
     rmdir "$(dirname "$(_update_incomplete_marker)")" 2>/dev/null || true
     tarball_prune_downloads
+    clear_install_marker
     log "tarball update complete"
     note_rebuild_other_codes
     emit_shell_setup

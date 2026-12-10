@@ -238,6 +238,33 @@ _abs_path() {
     echo "$p"
 }
 
+# Present in a tree from the moment install starts to unpack it until
+# configure has succeeded there. Only a tree with this marker is taken for an
+# unfinished install that may be unpacked into again.
+EB_INSTALL_MARKER=".eb-setup-unpacking"
+
+# A tree that update or sync has just completed on is a working installation,
+# however it came to be configured (e.g. configure finished by hand after it
+# failed during install): a marker still there is stale.
+clear_install_marker() {
+    (( DRY_RUN )) && return 0
+    [[ -n "${REPO_ROOT:-}" ]] || return 0
+    rm -f "$REPO_ROOT/$EB_INSTALL_MARKER"
+}
+
+# Reads relative paths of files that are about to be copied into directory $1.
+# Stops when one of them is, there, a directory that still has something in
+# it: the copy cannot replace it, and what is in it is not ours to remove.
+# ($2 says how to run the command again.)
+stop_if_directory_in_the_way() {
+    local dst="$1" again="$2" f
+    while IFS= read -r f; do
+        [[ -n "$f" && -d "$dst/$f" && ! -L "$dst/$f" ]] || continue
+        [[ -n "$(ls -A "$dst/$f" 2>/dev/null)" ]] || continue
+        die "$dst/$f is a file in the new version, but here it is a directory with files that are not part of the old one — move them somewhere else, then run: $again"
+    done
+}
+
 # For every command but install, --install-dir names the tree to work on (for
 # install it is where the new tree goes). Without this, a command run from the
 # bootstrap installer would silently work on the tree it remembers instead.
@@ -245,7 +272,8 @@ select_tree_from_install_dir() {
     [[ -n "$INSTALL_DIR" && "$EB_CMD" != install ]] || return 0
     [[ -d "$INSTALL_DIR/HEN_HOUSE" ]] \
         || die "no EGSnrc_CLRP tree in $INSTALL_DIR (--install-dir)"
-    EB_TARGET_ROOT="${INSTALL_DIR%/}"
+    # the physical path: it ends up in eb-env.sh
+    EB_TARGET_ROOT="$(cd "$INSTALL_DIR" && pwd)"
 }
 
 # Read EGS_HOME recorded by configure/finalize, from the newest log that has one.

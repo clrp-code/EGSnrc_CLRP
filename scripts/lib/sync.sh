@@ -96,6 +96,7 @@ sync_egs_brachy_from_henhouse() {
             (cd "$dst" && rmdir -p "$(dirname "$f")" 2>/dev/null) || true
         done <<<"$stale"
     fi
+    _sync_source_files "$src" | stop_if_directory_in_the_way "$dst" "eb-setup.sh sync"
     rsync "${EB_SYNC_RSYNC_OPTS[@]}" --backup --backup-dir="$bak" "$src/" "$dst/"
     _sync_source_files "$src" > "$dst/$EB_SYNC_MANIFEST"
     rmdir "$bak" 2>/dev/null || true      # nothing was replaced
@@ -116,6 +117,8 @@ cmd_sync() {
     export_egs_env
     log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
+    # (during install the marker is handled there: sync is its last step)
+    if [[ "$EB_CMD" != install ]]; then clear_install_marker; fi
     log "sync complete"
 }
 

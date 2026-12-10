@@ -62,12 +62,14 @@ _install_dest_configured() {
 _install_check_dest() {
     local dest="$1"
     install_dest_taken "$dest" || return 0
-    if _install_dest_configured "$dest"; then
-        die "already installed in $dest (use: eb-setup.sh update)"
-    fi
-    if [[ ! -e "$dest/.git" && -f "$dest/.eb-setup-unpacking" ]]; then
+    # the marker first: configure writes its config file before it is done, so
+    # an unfinished install can have one
+    if [[ ! -e "$dest/.git" && -f "$dest/$EB_INSTALL_MARKER" ]]; then
         log "found an unfinished install in $dest — unpacking again and continuing"
         return 0
+    fi
+    if _install_dest_configured "$dest"; then
+        die "already installed in $dest (use: eb-setup.sh update)"
     fi
     die "$dest is not empty — choose a new or empty --install-dir (to set up a release tree you unpacked yourself, run ./eb-setup.sh install inside it)"
 }
@@ -160,7 +162,15 @@ _cmd_install_git_tree() {
 _cmd_install_finish() {
     # look again: the install step above may have chosen or created the tree
     resolve_paths
-    if [[ -z "$EGS_CONFIG_RESOLVED" ]]; then
+    # The marker means configure has not succeeded here yet. It can have
+    # written its config file all the same (it does so before its last
+    # steps), so a config alone does not show that it finished.
+    local unfinished=0
+    if [[ -n "$REPO_ROOT" && -f "$REPO_ROOT/$EB_INSTALL_MARKER" ]]; then unfinished=1; fi
+    if [[ -z "$EGS_CONFIG_RESOLVED" ]] || (( unfinished )); then
+        if [[ -n "$EGS_CONFIG_RESOLVED" ]]; then
+            log "configure did not finish here last time — running it again"
+        fi
         log "configure EGSnrc$( (( NON_INTERACTIVE )) || echo ' (interactive)')..."
         run_egsnrc_configure
         if (( DRY_RUN )); then
@@ -169,12 +179,12 @@ _cmd_install_finish() {
         fi
         pickup_egsnrc_env_after_configure
         export_egs_env
+        # configured: from here on this is an installation, not an unfinished install
+        clear_install_marker
         log "configure complete — continuing with sync"
     else
         log "already configured: $EGS_CONFIG_RESOLVED"
     fi
-    # configured: from here on this is an installation, not an unfinished install
-    rm -f "${REPO_ROOT:?}/.eb-setup-unpacking"
     cmd_sync
     tarball_prune_downloads
     emit_shell_setup
@@ -226,6 +236,13 @@ _git_submodule_is_users() {
         warn "the egs_brachy submodule is on branch '$sb': leaving it there"
         warn "(to build the version EGSnrc_CLRP pins: git -C \"$REPO_ROOT\" submodule update)"
         return 0
+    fi
+    # On the commit EGSnrc_CLRP pins (before the pull): nothing of the user's,
+    # also when that commit is on no branch or tag (a pin can be any commit).
+    local pinned=""
+    pinned="$(git -C "$REPO_ROOT" rev-parse -q --verify "HEAD:$EB_SUBMODULE_PATH" 2>/dev/null || true)"
+    if [[ -n "$pinned" && "$(git -C "$EB_SUBMODULE" rev-parse HEAD 2>/dev/null || true)" == "$pinned" ]]; then
+        return 1
     fi
     # asked of the refs, not of "git branch" output, which is translated
     if [[ -z "$(git -C "$EB_SUBMODULE" for-each-ref --contains HEAD \
@@ -295,6 +312,7 @@ cmd_update() {
     ensure_egs_home_bin
     log "compiling egs_brachy..."
     run make -C "$(eb_dest_path)"
+    clear_install_marker
     log "update complete"
     note_rebuild_other_codes
     emit_shell_setup
