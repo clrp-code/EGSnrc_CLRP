@@ -793,7 +793,8 @@ fi
 rm -rf "$tmp30"
 
 # 31) git update: a stash that conflicts with the update is an error, not a
-#     silent success; submodules other than egs_brachy are not moved
+#     silent success; update and install in an existing checkout do not move
+#     submodules other than egs_brachy
 tmp31=$(mktemp -d)
 out31=$(
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=3
@@ -822,6 +823,8 @@ out31=$(
     # a commit of the user's in another submodule (detached, on no branch)
     ( cd third-party/tool && echo mine > tool.txt && git commit -qam mine )
     tool_before=$(git -C third-party/tool rev-parse HEAD)
+    EB_MAX_REPO_ROOT_LEN=500 ./eb-setup.sh install --yes >"$tmp31/log-install" 2>&1
+    echo "install:rc=$? $([[ "$(git -C third-party/tool rev-parse HEAD)" == "$tool_before" ]] && echo unmoved || echo moved)"
     # upstream and the user change the same line
     ( cd "$up" && echo upstream > notes.txt && git commit -qam up )
     echo local > notes.txt
@@ -829,10 +832,11 @@ out31=$(
     echo "rc=$? complete=$(grep -c 'update complete' "$tmp31/log") named=$(grep -c 'warning:   notes.txt' "$tmp31/log") stashes=$(git stash list | wc -l | tr -d ' ')"
     [[ "$(git -C third-party/tool rev-parse HEAD)" == "$tool_before" ]] && echo "tool:unmoved" || echo "tool:moved"
 )
-if echo "$out31" | grep -q '^rc=1 complete=0 named=1 stashes=1$' && echo "$out31" | grep -q '^tool:unmoved$'; then
+if echo "$out31" | grep -q '^rc=1 complete=0 named=1 stashes=1$' && echo "$out31" | grep -q '^tool:unmoved$' \
+    && echo "$out31" | grep -q '^install:rc=0 unmoved$'; then
     ok 'git update: a conflicting stash is reported as an error; other submodules stay'
 else
-    bad "git update, stash conflict: $out31 $(tail -n 8 "$tmp31/log" 2>/dev/null)"
+    bad "git update, stash conflict: $out31 $(tail -n 8 "$tmp31"/log* 2>/dev/null)"
 fi
 rm -rf "$tmp31"
 

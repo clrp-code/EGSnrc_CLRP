@@ -24,13 +24,18 @@ run_egsnrc_configure() {
     (( cfg_status == 0 )) || die "EGSnrc configure failed (see HEN_HOUSE/log/configure*.log)"
 }
 
-_git_checkout_and_submodule() {
+_git_log_branch() {
     local cur_branch="$(_git_branch "$REPO_ROOT")"
     if [[ "$cur_branch" == "egs_brachy" ]]; then
         log "on egs_brachy branch"
     else
         log "staying on branch $cur_branch (releases are made from egs_brachy)"
     fi
+}
+
+# A clone this run has just made: nothing in it is the user's yet.
+_git_checkout_and_submodule() {
+    _git_log_branch
     log "initializing egs_brachy submodule..."
     run git -C "$REPO_ROOT" submodule update --init --recursive
 }
@@ -143,9 +148,13 @@ _cmd_install_git_clone() {
     _git_checkout_and_submodule
 }
 
+# A checkout that was there before this run. It may hold work of the user's:
+# as in update, only the egs_brachy submodule is touched, and not when it is on
+# a branch or has commits of its own.
 _cmd_install_git_tree() {
     check_mortran_path_lengths
-    _git_checkout_and_submodule
+    _git_log_branch
+    _git_update_submodule
 }
 
 _cmd_install_finish() {
@@ -222,7 +231,7 @@ _git_update_submodule() {
     # builds nothing from the others
     log "checking out the egs_brachy version pinned by EGSnrc_CLRP..."
     run git -C "$REPO_ROOT" submodule update --init --recursive -- "$EB_SUBMODULE_PATH" \
-        || die "git submodule update failed in $REPO_ROOT — nothing was rebuilt"
+        || die "git submodule update failed in $REPO_ROOT — nothing was built"
 }
 
 cmd_update() {
