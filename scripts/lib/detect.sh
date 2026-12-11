@@ -17,7 +17,7 @@ detect_scenario() {
             return
         fi
         SCENARIO="A"; SCENARIO_DESC="Greenfield — no EGSnrc detected"; return; fi
-    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    if [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         local remote="$(_git_remote_url "$REPO_ROOT")"
         if _is_nrc_remote "$remote" && ! _is_clrp_remote "$remote"; then
             SCENARIO="B"; SCENARIO_DESC="NRC EGSnrc detected (not CLRP fork)"; return; fi
@@ -35,18 +35,24 @@ detect_scenario() {
 }
 
 print_check_report() {
-    log "checking egs_brachy installation..."; echo
+    log "eb-setup $(eb_setup_version) — checking egs_brachy installation..."; echo
     echo "Environment:"
     echo "  EGS_CONFIG   ${EGS_CONFIG_RESOLVED:-not set}"
     echo "  HEN_HOUSE    ${HEN_HOUSE:-not found}"
     echo "  EGS_HOME     ${EGS_HOME_RESOLVED:-not set}"
-    echo "  my_machine   ${MY_MACHINE:-unknown}"; echo
+    echo "  my_machine   ${MY_MACHINE:-unknown}"
+    if [[ -n "${EB_FOREIGN_CONFIG:-}" ]]; then
+        echo "  (EGS_CONFIG in this shell is for another EGSnrc and is ignored: $EB_FOREIGN_CONFIG)"
+    elif [[ -n "$EGS_CONFIG_RESOLVED" && "${EGS_CONFIG:-}" != "$EGS_CONFIG_RESOLVED" ]]; then
+        echo "  (not set in this shell — run: source \"${REPO_ROOT}/eb-env.sh\")"
+    fi
+    echo
     if is_eb_setup_bootstrap_tree 2>/dev/null && [[ -z "${HEN_HOUSE:-}" || ! -d "$HEN_HOUSE" ]]; then
         echo "Install type:   eb-setup bootstrap (installer only)"
         echo "  bootstrap      ${EB_ROOT:-$REPO_ROOT}"
         echo "  install target $(eb_default_install_dir) (or --install-dir)"
         echo
-    elif [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    elif [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] && git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         echo "Git (Tier 1):"
         echo "  EGSnrc repo    $(_git_remote_url "$REPO_ROOT") @ $(_git_branch "$REPO_ROOT")"
         git -C "$REPO_ROOT" status --short | sed 's/^/    /' || echo "    (clean)"
@@ -74,7 +80,9 @@ print_check_report() {
     case "$SCENARIO" in
         A0) echo "Next: eb-setup.sh install  (default install: ~/EGSnrc_CLRP)" ;;
         A|C|D) echo "Next: eb-setup.sh install" ;;
-        B) echo "Next: fresh install to ~/Developer/scratch (see docs/eb-setup-testing.md)" ;;
+        B) echo "Next: this is an NRC EGSnrc checkout, which eb-setup.sh does not modify."
+           echo "      Get the eb-setup installer from https://github.com/clrp-code/EGSnrc_CLRP/releases"
+           echo "      and run its eb-setup.sh install (it installs to ~/EGSnrc_CLRP)" ;;
         E) echo "Next: eb-setup.sh sync" ;;
         F) echo "Next: eb-setup.sh update"; echo "       (offline: update --from-tarball PATH)"; echo "       cd \"$(eb_dest_path)\" && make test" ;;
     esac

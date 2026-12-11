@@ -1,8 +1,6 @@
 # shellcheck shell=bash
 # Shared helpers for eb-setup.sh
 
-EB_SETUP_VERSION="2026-06-23-alpha.3"
-
 EB_CMD=""
 FROM_TARBALL=0
 INSTALL_GIT=0
@@ -17,6 +15,14 @@ DRY_RUN=0
 STRICT=0
 STASH=0
 
+# Install tree chosen by this run (set by install before the tree is configured).
+EB_TARGET_ROOT=""
+# EGS_HOME read back from configure during install; wins over everything else.
+EB_EGS_HOME_FIXED=""
+# An EGS_CONFIG found in the environment that belongs to another EGSnrc install.
+EB_FOREIGN_CONFIG=""
+EB_FOREIGN_WARNED=0
+
 EB_ROOT=""
 REPO_ROOT=""
 HEN_HOUSE=""
@@ -27,11 +33,11 @@ EB_SUBMODULE=""
 
 # Mortran embeds HEN_HOUSE/EGS_CONFIG paths in machine.macros (%C80). Long clone
 # paths make pegs4 fail with "FATAL STRING OR STATEMENT TOO LONG" (configure.log).
-EB_MAX_REPO_ROOT_LEN=42
+EB_MAX_REPO_ROOT_LEN="${EB_MAX_REPO_ROOT_LEN:-42}"
 
 log()  { printf 'eb-setup: %s\n' "$*"; }
 warn() { printf 'eb-setup: warning: %s\n' "$*" >&2; }
-die()  { printf 'eb-setup: error: %s\n' "$*" >&2; exit "${2:-1}"; }
+die()  { printf 'eb-setup: error: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 need_cmd() {
     command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
@@ -47,45 +53,84 @@ run() {
     "$@"
 }
 
+# Top of the tree this script lives in (this file is scripts/lib/common.sh).
 eb_setup_root() {
-    local src="${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}"
-    while [[ -L "$src" ]]; do src="$(readlink "$src")"; done
-    cd "$(dirname "$src")/../.." && pwd
+    cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd
+}
+
+# Version of this eb-setup: the release it was packed with, else the git tag.
+eb_setup_version() {
+    local root v=""
+    root="$(eb_setup_root)"
+    if [[ -f "$root/.eb-setup-version" ]]; then
+        v="$(head -1 "$root/.eb-setup-version" | tr -d '[:space:]')"
+    elif [[ -f "$root/HEN_HOUSE/specs/release.mk" ]]; then
+        v="$(grep -E '^EGS_RELEASE[[:space:]]*=' "$root/HEN_HOUSE/specs/release.mk" 2>/dev/null | head -1 \
+            | sed -E 's/.*EGS_RELEASE="\\"([^"\\]+)\\"".*/\1/' || true)"
+    fi
+    if [[ -z "$v" ]] && command -v git >/dev/null 2>&1; then
+        v="$(git -C "$root" describe --tags --match 'egs_brachy-*' --always 2>/dev/null | sed -e 's/^egs_brachy-//' || true)"
+    fi
+    echo "${v:-unknown}"
+}
+
+# Modification time in seconds; 0 when it cannot be read.
+_mtime() {
+    local m
+    # GNU form first: on Linux "stat -f" reports the file system instead of
+    # failing cleanly, and its output would end up in $m.
+    m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || true)
+    [[ "$m" =~ ^[0-9]+$ ]] || m=0
+    echo "$m"
+}
+
+# Physical path of a directory; empty when it does not exist.
+_phys_dir() { (cd "$1" 2>/dev/null && pwd -P) || true; }
+
+# Fail with a clear message when an option is given without its value.
+_opt_value() {
+    [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 requires a value (try: help)"
 }
 
 parse_args() {
-    EB_CMD="${1:-check}"
-    shift || true
-    if [[ "$EB_CMD" == "-h" || "$EB_CMD" == "--help" || "$EB_CMD" == "help" ]]; then
-        EB_CMD="help"
-        return 0
-    fi
+    EB_CMD=""
+    # help wins over everything else on the command line
+    local a
+    for a in "$@"; do
+        case "$a" in -h|--help|help) EB_CMD="help"; return 0 ;; esac
+    done
+    # the command may come before or after the options
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --from-tarball)
-                [[ -n "${2:-}" && "$2" != -* ]] || die "--from-tarball requires PATH to release .tar.gz"
-                FROM_TARBALL=1
-                TARBALL_PATH="$2"
-                shift 2
-                ;;
-            --install-dir)    INSTALL_DIR="${2:?}"; shift 2 ;;
+            --from-tarball)   _opt_value "$@"; FROM_TARBALL=1; TARBALL_PATH="$2"; shift 2 ;;
+            --install-dir)    _opt_value "$@"; INSTALL_DIR="$2"; shift 2 ;;
+            --egs-home)       _opt_value "$@"; EGS_HOME_OVERRIDE="$2"; shift 2 ;;
             --git)            INSTALL_GIT=1; shift ;;
-            --egs-home)       EGS_HOME_OVERRIDE="${2:?}"; shift 2 ;;
             --non-interactive) NON_INTERACTIVE=1; shift ;;
             --yes)            EB_YES=1; shift ;;
             --dry-run)        DRY_RUN=1; shift ;;
             --strict)         STRICT=1; shift ;;
             --stash)          STASH=1; shift ;;
-            -h|--help)        EB_CMD="help"; shift ;;
-            *) die "unknown option: $1" ;;
+            -*)               die "unknown option: $1 (try: help)" ;;
+            *)
+                [[ -z "$EB_CMD" ]] || die "unexpected argument: $1 (try: help)"
+                EB_CMD="$1"
+                shift
+                ;;
         esac
     done
+    [[ -n "$EB_CMD" ]] || EB_CMD="check"
+    # Paths given on the command line are relative to where the command was
+    # typed. They end up in EGS_CONFIG and EGS_HOME, which make reads after it
+    # has changed directory, so they are made absolute here.
+    [[ -z "$INSTALL_DIR" ]] || INSTALL_DIR="$(_abs_path "$INSTALL_DIR")"
+    [[ -z "$EGS_HOME_OVERRIDE" ]] || EGS_HOME_OVERRIDE="$(_abs_path "$EGS_HOME_OVERRIDE")"
     if (( STRICT && STASH )); then die "--strict and --stash are mutually exclusive"; fi
 }
 
 usage() {
     cat <<EOF
-eb-setup ${EB_SETUP_VERSION} — install, update, sync, and diagnose egs_brachy
+eb-setup $(eb_setup_version) — install, update, sync, and diagnose egs_brachy
 
 Usage:  eb-setup.sh <command> [options]
 
@@ -98,15 +143,19 @@ Commands:
   help      Show this message
 
 Options (global):
-  --install-dir PATH   Install tree (default: ~/EGSnrc_CLRP)
-  --egs-home PATH      Suggested EGS_HOME for configure (default: ./egs_home under install tree)
+  --install-dir PATH   install: where the new tree goes (default: ~/EGSnrc_CLRP)
+                       other commands: the installed tree to work on
+  --egs-home PATH      EGS_HOME to use: offered by configure on install, and the
+                       copy that sync and update work on (default: the one in use)
   --from-tarball PATH  Use a local EGSnrc_CLRP-egs_brachy-VERSION.tar.gz (install or update)
   --git                Clone EGSnrc_CLRP from GitHub instead of downloading a release tarball
-  --non-interactive    Run configure.expect where applicable
-  --yes                Auto-confirm sync overwrites (and git update policy when applicable)
+  --non-interactive    Run configure.expect where applicable (needs the expect command)
+  --yes                Do not ask before sync overwrites files in EGS_HOME/egs_brachy
   --dry-run            Print planned commands without changing anything
-  --strict             Abort git update if the repo tree has uncommitted changes
-  --stash              Stash uncommitted changes before git update, restore after
+  --strict             Also stop a git update when the checkout has untracked files
+                       (other than the config files written by configure)
+  --stash              Stash uncommitted changes for the git pull, then put them
+                       back before the rebuild (the build includes them)
 
 install
   From bootstrap tarball (eb-setup.sh only): download latest release → ~/EGSnrc_CLRP
@@ -116,15 +165,15 @@ install
 
 update
   Release tree (no git): download latest GitHub release and merge into install tree
-  Git checkout: git pull EGSnrc_CLRP + egs_brachy submodule, rebuild
+  Git checkout: git pull EGSnrc_CLRP, check out the egs_brachy commit it pins, rebuild
   --from-tarball PATH  Offline update from a downloaded .tar.gz (recommended when offline)
 
 Offline or pinned release (choose one):
   ./eb-setup.sh install --from-tarball /path/to/EGSnrc_CLRP-egs_brachy-VERSION.tar.gz
       Use a tarball you already downloaded (simplest when offline)
-  EB_RELEASE_TAG=2026-06-23-alpha.1 ./eb-setup.sh install
+  EB_RELEASE_TAG=VERSION ./eb-setup.sh install
       Prefix on the same line — sets a variable for this command only, then eb-setup
-      fetches that GitHub release over the network (tag: egs_brachy-2026-06-23-alpha.1)
+      fetches that GitHub release over the network (tag: egs_brachy-VERSION)
   EB_RELEASE_URL=file:///path/to/EGSnrc_CLRP-egs_brachy-VERSION.tar.gz ./eb-setup.sh install
       Same one-line prefix; download from a file:// or https:// URL instead of GitHub API
 
@@ -133,6 +182,15 @@ Typical end-user flow:
   ./eb-setup.sh install --egs-home ~/scratch/egs_home/
   cd ~/EGSnrc_CLRP && source ./eb-env.sh
   ./eb-setup.sh update
+
+Files in EGS_HOME/egs_brachy:
+  sync and update only touch files that come with egs_brachy. Your own input and
+  output files are left alone. A file that is replaced, or that a new release no
+  longer ships, is moved to EGS_HOME/egs_brachy.pre-sync-DATE-TIME/ first.
+
+Another EGSnrc on the same computer:
+  An EGS_CONFIG that points to a different EGSnrc installation is ignored;
+  eb-setup.sh only ever works on its own EGSnrc_CLRP tree.
 EOF
 }
 
@@ -149,7 +207,7 @@ EB_INSTALL_TREE_NAME="EGSnrc_CLRP"
 eb_default_install_dir() { echo "${HOME}/${EB_INSTALL_TREE_NAME}"; }
 
 eb_install_dest() {
-    expand_user_path "${INSTALL_DIR:-$(eb_default_install_dir)}"
+    _abs_path "${INSTALL_DIR:-$(eb_default_install_dir)}"
 }
 
 # Temporarily set REPO_ROOT for Mortran path-length check on a not-yet-installed path.
@@ -172,64 +230,174 @@ expand_user_path() {
     fi
 }
 
-# Read EGS_HOME recorded by configure/finalize (authoritative after install configure).
+# Absolute form of a path the user gave (~ expanded, relative to the current directory).
+_abs_path() {
+    local p
+    p="$(expand_user_path "$1")"
+    [[ "$p" == /* ]] || p="$PWD/${p#./}"
+    echo "$p"
+}
+
+# Present in a tree from the moment install starts to unpack it until
+# configure has succeeded there. Only a tree with this marker is taken for an
+# unfinished install that may be unpacked into again.
+EB_INSTALL_MARKER=".eb-setup-unpacking"
+
+# A tree that update or sync has just completed on is a working installation,
+# however it came to be configured (e.g. configure finished by hand after it
+# failed during install): a marker still there is stale.
+clear_install_marker() {
+    (( DRY_RUN )) && return 0
+    [[ -n "${REPO_ROOT:-}" ]] || return 0
+    rm -f "$REPO_ROOT/$EB_INSTALL_MARKER"
+}
+
+# Reads relative paths of files that are about to be copied into directory $1.
+# Stops when one of them is, there, a directory that still has something in
+# it: the copy cannot replace it, and what is in it is not ours to remove.
+# ($2 says how to run the command again.)
+stop_if_directory_in_the_way() {
+    local dst="$1" again="$2" f
+    while IFS= read -r f; do
+        [[ -n "$f" && -d "$dst/$f" && ! -L "$dst/$f" ]] || continue
+        [[ -n "$(ls -A "$dst/$f" 2>/dev/null)" ]] || continue
+        die "$dst/$f is a file in the new version, but here it is a directory with files that are not part of the old one — move them somewhere else, then run: $again"
+    done
+}
+
+# For every command but install, --install-dir names the tree to work on (for
+# install it is where the new tree goes). Without this, a command run from the
+# bootstrap installer would silently work on the tree it remembers instead.
+select_tree_from_install_dir() {
+    [[ -n "$INSTALL_DIR" && "$EB_CMD" != install ]] || return 0
+    [[ -d "$INSTALL_DIR/HEN_HOUSE" ]] \
+        || die "no EGSnrc_CLRP tree in $INSTALL_DIR (--install-dir)"
+    # the physical path: it ends up in eb-env.sh
+    EB_TARGET_ROOT="$(cd "$INSTALL_DIR" && pwd)"
+}
+
+# Read EGS_HOME recorded by configure/finalize, from the newest log that has one.
 _egs_home_from_configure_logs() {
-    local eh="" log log_dir="${HEN_HOUSE%/}/log"
+    local eh="" best="" best_m=-1 m log log_dir="${HEN_HOUSE%/}/log"
     [[ -d "$log_dir" ]] || return 0
-    for log in "$log_dir"/configure-*-"${USER}.log" "$log_dir"/configure-*.log; do
+    for log in "$log_dir"/configure-*.log; do
         [[ -f "$log" ]] || continue
         eh=$(grep -E '^EGS_HOME:[[:space:]]+' "$log" | head -1 \
             | sed -E 's/^EGS_HOME:[[:space:]]+//;s/[[:space:]]+$//' || true)
-        [[ -n "$eh" ]] && break
-        eh=$(grep -E 'EGS_HOME[[:space:]]*=' "$log" | tail -1 \
-            | sed -E 's/.*EGS_HOME[[:space:]]*=[[:space:]]*//;s/[[:space:]]+$//' || true)
-        [[ -n "$eh" ]] && break
+        if [[ -z "$eh" ]]; then
+            eh=$(grep -E 'EGS_HOME[[:space:]]*=' "$log" | tail -1 \
+                | sed -E 's/.*EGS_HOME[[:space:]]*=[[:space:]]*//;s/[[:space:]]+$//' || true)
+        fi
+        [[ -n "$eh" ]] || continue
+        m="$(_mtime "$log")"
+        if (( m > best_m )); then best_m=$m; best="$eh"; fi
     done
     # always return 0: callers assign the output under "set -e", and a
     # non-zero status would end the script without a message
-    if [[ -n "$eh" ]]; then expand_user_path "$eh"; fi
+    if [[ -n "$best" ]]; then expand_user_path "$best"; fi
     return 0
 }
 
+# Newest config file (one that defines my_machine) in a specs directory. With a
+# second argument, only configs whose HEN_HOUSE is that directory count: the
+# example configs shipped in specs/ belong to no installation.
+_newest_config_in() {
+    local spec_dir="$1" want_hh="${2:-}" f m hh newest="" newest_m=-1
+    [[ -z "$want_hh" ]] || want_hh="$(_phys_dir "$want_hh")"
+    for f in "$spec_dir"/*.conf; do
+        [[ -f "$f" ]] || continue
+        grep -q '^my_machine[[:space:]]*=' "$f" || continue
+        if [[ -n "$want_hh" ]]; then
+            hh="$(_config_value HEN_HOUSE "$f")"
+            [[ -n "$hh" && "$(_phys_dir "$hh")" == "$want_hh" ]] || continue
+        fi
+        m="$(_mtime "$f")"
+        if (( m > newest_m )); then newest_m=$m; newest="$f"; fi
+    done
+    if [[ -n "$newest" ]]; then echo "$newest"; fi
+    return 0
+}
+
+# Work out which EGSnrc_CLRP tree, config and EGS_HOME this run is about.
+#
+# The tree is the one this script belongs to: the tree it lives in, or, for the
+# bootstrap installer, the tree it installed. EGS_CONFIG from the environment
+# is used only when it is a config of that tree. A config of another EGSnrc
+# installation (e.g. an NRC EGSnrc set up in the shell profile) is ignored, so
+# that install and update never touch it.
 resolve_paths() {
     EB_ROOT="$(eb_setup_root)"
     REPO_ROOT="$EB_ROOT"
-    if [[ -n "${EGS_CONFIG:-}" && -f "${EGS_CONFIG}" ]]; then
-        EGS_CONFIG_RESOLVED="$EGS_CONFIG"
-        local hh="$(_config_value HEN_HOUSE "$EGS_CONFIG")"
-        hh="${hh%/}"
-        if [[ -n "$hh" && -d "$hh" ]]; then
-            HEN_HOUSE="$hh"
-            REPO_ROOT="$(cd "$HEN_HOUSE/.." && pwd)"
-        fi
-        MY_MACHINE="$(_config_value my_machine "$EGS_CONFIG")"
+    HEN_HOUSE=""; EB_SUBMODULE=""; EGS_CONFIG_RESOLVED=""; MY_MACHINE=""
+    EGS_HOME_RESOLVED=""; EB_FOREIGN_CONFIG=""
+
+    local own="" env_hh="" env_ok=0
+    if [[ -n "$EB_TARGET_ROOT" ]]; then
+        own="${EB_TARGET_ROOT%/}"
     elif [[ -d "$EB_ROOT/HEN_HOUSE" ]]; then
-        HEN_HOUSE="$EB_ROOT/HEN_HOUSE"
-    elif is_eb_setup_bootstrap_tree; then
-        local ir=""
-        ir="$(resolve_install_root 2>/dev/null || true)"
-        if [[ -n "$ir" && -d "$ir/HEN_HOUSE" ]]; then
-            REPO_ROOT="$ir"
-            HEN_HOUSE="${ir%/}/HEN_HOUSE"
-        fi
+        own="$EB_ROOT"
+    elif declare -F resolve_install_root >/dev/null; then
+        own="$(resolve_install_root 2>/dev/null || true)"
     fi
-    if [[ -n "$HEN_HOUSE" ]]; then EB_SUBMODULE="$HEN_HOUSE/user_codes/egs_brachy"; fi
-    # After configure, finalize's log wins over --egs-home (user may have accepted a different path).
+
+    if [[ -n "${EGS_CONFIG:-}" && -f "${EGS_CONFIG}" ]]; then
+        env_hh="$(_config_value HEN_HOUSE "$EGS_CONFIG")"
+        env_hh="${env_hh%/}"
+        # a config without a usable HEN_HOUSE line: go by where the file is
+        [[ -n "$env_hh" && -d "$env_hh" ]] || env_hh="$(_phys_dir "$(dirname "$EGS_CONFIG")/..")"
+        if [[ -n "$own" ]]; then
+            if [[ -n "$env_hh" && "$(_phys_dir "$env_hh")" == "$(_phys_dir "$own/HEN_HOUSE")" ]]; then
+                env_ok=1
+            fi
+        elif [[ -n "$env_hh" && -d "$env_hh/user_codes/egs_brachy" ]]; then
+            # bootstrap installer that does not know its install tree yet: accept
+            # a configured EGSnrc_CLRP tree (it carries the egs_brachy sources)
+            env_ok=1
+            own="$(cd "$env_hh/.." && pwd)"
+        fi
+        (( env_ok )) || EB_FOREIGN_CONFIG="$EGS_CONFIG"
+    fi
+
+    if [[ -n "$own" ]]; then
+        REPO_ROOT="$own"
+        HEN_HOUSE="$own/HEN_HOUSE"
+        EB_SUBMODULE="$HEN_HOUSE/user_codes/egs_brachy"
+    fi
+    if (( env_ok )); then
+        EGS_CONFIG_RESOLVED="$EGS_CONFIG"
+    elif [[ -n "$HEN_HOUSE" && -d "$HEN_HOUSE/specs" ]]; then
+        # no usable EGS_CONFIG in this shell: use the config configure wrote here
+        EGS_CONFIG_RESOLVED="$(_newest_config_in "$HEN_HOUSE/specs" "$HEN_HOUSE")"
+    fi
+    if [[ -n "$EGS_CONFIG_RESOLVED" ]]; then
+        MY_MACHINE="$(_config_value my_machine "$EGS_CONFIG_RESOLVED")"
+    fi
+    if [[ -n "$EB_FOREIGN_CONFIG" ]] && (( ! EB_FOREIGN_WARNED )); then
+        EB_FOREIGN_WARNED=1
+        warn "EGS_CONFIG in this shell belongs to another EGSnrc installation:"
+        warn "  $EB_FOREIGN_CONFIG"
+        warn "ignoring it (and its EGS_HOME); that installation is not touched"
+    fi
+
+    # EGS_HOME, most specific first. During install the path read back from
+    # configure wins (the user may have accepted a different one there).
     local eh=""
-    if [[ -n "$HEN_HOUSE" ]]; then
+    if [[ -n "$EB_EGS_HOME_FIXED" ]]; then
+        eh="$EB_EGS_HOME_FIXED"
+    elif [[ -n "$EGS_HOME_OVERRIDE" ]]; then
+        eh="$(expand_user_path "$EGS_HOME_OVERRIDE")"
+    elif (( env_ok )) && [[ -n "${EGS_HOME:-}" ]]; then
+        eh="$(expand_user_path "$EGS_HOME")"
+    fi
+    if [[ -z "$eh" && -n "$HEN_HOUSE" ]]; then
         eh="$(_egs_home_from_configure_logs)"
     fi
-    if [[ -n "$eh" ]]; then
-        EGS_HOME_RESOLVED="$eh"
-    elif [[ -n "$EGS_HOME_OVERRIDE" ]]; then
-        EGS_HOME_RESOLVED="$(expand_user_path "$EGS_HOME_OVERRIDE")"
-    elif [[ -n "${EGS_HOME:-}" ]]; then
-        EGS_HOME_RESOLVED="$(expand_user_path "$EGS_HOME")"
-    elif [[ -f "$HOME/.egsnrcrc" ]]; then
-        EGS_HOME_RESOLVED="$(expand_user_path "$(grep 'EGS_HOME' "$HOME/.egsnrcrc" | head -1 | sed -E 's/.*EGS_HOME[^=]*=[[:space:]]*//; s/[[:space:]]*$//')")"
-    elif [[ -d "${REPO_ROOT}/egs_home" ]]; then
-        EGS_HOME_RESOLVED="${REPO_ROOT}/egs_home/"
+    # An EGS_HOME from the shell or ~/.egsnrcrc that is not tied to this tree's
+    # config may be another installation's: it is not used.
+    if [[ -z "$eh" && -d "${REPO_ROOT}/egs_home" ]]; then
+        eh="${REPO_ROOT}/egs_home/"
     fi
+    EGS_HOME_RESOLVED="$eh"
     normalize_egs_home
 }
 
@@ -259,8 +427,8 @@ shell_profile_hint() {
 emit_shell_setup() {
     local profile snippet
     profile=$(shell_profile_hint)
-    snippet="${REPO_ROOT:-.}/eb-env.sh"
     resolve_paths
+    snippet="${REPO_ROOT:-.}/eb-env.sh"
     [[ -n "$EGS_CONFIG_RESOLVED" && -n "$EGS_HOME_RESOLVED" ]] || return 0
 
     # --dry-run changes nothing: show the lines without saving them
@@ -334,6 +502,10 @@ ensure_config_egspp_lib() {
 
 preflight_tools() {
     need_cmd bash; need_cmd make; need_cmd rsync
+    if (( NON_INTERACTIVE )) && [[ "$EB_CMD" == install ]] && (( ! DRY_RUN )); then
+        command -v expect >/dev/null 2>&1 \
+            || die "--non-interactive needs the 'expect' command (install it, or drop the option)"
+    fi
     if (( FROM_TARBALL )); then return 0; fi
     if is_eb_setup_bootstrap_tree 2>/dev/null; then
         (( INSTALL_GIT )) && need_cmd git
@@ -350,13 +522,17 @@ write_release_mk() {
     local spec_file="${HEN_HOUSE%/}/specs/release.mk"
     local clrp="" eb="" rel="" have_git=0
 
-    if [[ -n "$REPO_ROOT" ]] && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    # "-e .git": a release tree unpacked somewhere inside an unrelated git
+    # repository is not a git install
+    if [[ -n "$REPO_ROOT" && -e "$REPO_ROOT/.git" ]] \
+        && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         have_git=1
         clrp="$(git -C "$REPO_ROOT" rev-parse --short=7 HEAD)"
         rel="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null \
             | sed -e 's/^v//' -e 's/^egs_brachy-//' || true)"
     fi
-    if [[ -n "${EB_SUBMODULE:-}" ]] && git -C "$EB_SUBMODULE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if [[ -n "${EB_SUBMODULE:-}" && -e "$EB_SUBMODULE/.git" ]] \
+        && git -C "$EB_SUBMODULE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         have_git=1
         eb="$(git -C "$EB_SUBMODULE" rev-parse --short=7 HEAD)"
     fi
@@ -376,16 +552,8 @@ write_release_mk() {
 
 # configure/finalize run in a subshell — pick up paths they created for this session.
 pickup_egsnrc_env_after_configure() {
-    local spec_dir="${HEN_HOUSE%/}/specs" f m newest="" newest_m=0
-    for f in "$spec_dir"/*.conf; do
-        [[ -f "$f" ]] || continue
-        grep -q '^my_machine[[:space:]]*=' "$f" || continue
-        # GNU form first: on Linux "stat -f" reports the file system instead
-        # of failing cleanly, and its output would end up in $m.
-        m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || true)
-        [[ "$m" =~ ^[0-9]+$ ]] || m=0
-        if [[ -z "$newest" ]] || (( m > newest_m )); then newest_m=$m; newest=$f; fi
-    done
+    local spec_dir="${HEN_HOUSE%/}/specs" newest=""
+    newest="$(_newest_config_in "$spec_dir")"
     [[ -n "$newest" ]] || die "no EGSnrc config found in $spec_dir after configure"
     EGS_CONFIG_RESOLVED="$newest"
     MY_MACHINE="$(_config_value my_machine "$newest")"
@@ -401,6 +569,7 @@ pickup_egsnrc_env_after_configure() {
     fi
     normalize_egs_home
     [[ -n "$EGS_HOME_RESOLVED" ]] || die "could not determine EGS_HOME - use --egs-home PATH"
+    EB_EGS_HOME_FIXED="$EGS_HOME_RESOLVED"
     log "detected EGS_CONFIG=$EGS_CONFIG_RESOLVED"
     log "detected EGS_HOME=$EGS_HOME_RESOLVED"
 }
@@ -418,4 +587,22 @@ check_mortran_path_lengths() {
             die "path too long for EGSnrc configure (see configure.log pegs4 / Mortran stop 12)"
         fi
     fi
+}
+
+# One EXIT handler for the whole script: give back stashed changes and remove
+# the temporary extract directory, however the run ends.
+eb_on_exit() {
+    local rc=$?
+    trap - EXIT
+    if declare -F pop_git_stashes >/dev/null; then pop_git_stashes || true; fi
+    if declare -F tarball_cleanup_temp >/dev/null; then tarball_cleanup_temp || true; fi
+    exit "$rc"
+}
+
+# Printed after a successful update.
+note_rebuild_other_codes() {
+    echo
+    log "egs++ and egs_brachy were rebuilt. Other user codes you built yourself"
+    log "(in ${EGS_HOME_RESOLVED:-EGS_HOME}) still use the old libraries: run 'make' in each"
+    log "one you use."
 }
