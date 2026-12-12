@@ -1,16 +1,26 @@
 # shellcheck shell=bash
+# where this file and configure-defaults.exp are
+EB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_egsnrc_configure() {
     local cfg_dir="${HEN_HOUSE%/}/scripts"
-    local script=configure
-    (( NON_INTERACTIVE )) && script=configure.expect
+    # --non-interactive: expect answers configure's questions (see the script)
+    local answers="$EB_LIB_DIR/configure-defaults.exp"
     # configure sets my_dir=$(pwd)/$(dirname $0). Must invoke as ./configure
     # from scripts/ in this shell — bash -c 'exec ./configure' leaves $0 absolute on macOS.
     if (( DRY_RUN )); then
-        printf 'eb-setup: [dry-run] (cd %q && unset HEN_HOUSE EGS_HOME EGS_CONFIG && ./%s)\n' \
-            "$cfg_dir" "$script"
+        if (( NON_INTERACTIVE )); then
+            printf 'eb-setup: [dry-run] (cd %q && unset HEN_HOUSE EGS_HOME EGS_CONFIG && expect %q)\n' \
+                "$cfg_dir" "$answers"
+        else
+            printf 'eb-setup: [dry-run] (cd %q && unset HEN_HOUSE EGS_HOME EGS_CONFIG && ./configure)\n' \
+                "$cfg_dir"
+        fi
         return 0
     fi
-    [[ -f "$cfg_dir/$script" ]] || die "not found: $cfg_dir/$script"
+    [[ -f "$cfg_dir/configure" ]] || die "not found: $cfg_dir/configure"
+    if (( NON_INTERACTIVE )); then
+        [[ -f "$answers" ]] || die "not found: $answers"
+    fi
     local cfg_status=0
     (
         unset HEN_HOUSE EGS_HOME EGS_CONFIG
@@ -19,7 +29,7 @@ run_egsnrc_configure() {
             export EGS_HOME="$(expand_user_path "$EGS_HOME_OVERRIDE")"
         fi
         cd "$cfg_dir" || exit 1
-        ./"$script"
+        if (( NON_INTERACTIVE )); then expect "$answers"; else ./configure; fi
     ) || cfg_status=$?
     (( cfg_status == 0 )) || die "EGSnrc configure failed (see HEN_HOUSE/log/configure*.log)"
 }
@@ -169,7 +179,14 @@ _cmd_install_finish() {
     if [[ -n "$REPO_ROOT" && -f "$REPO_ROOT/$EB_INSTALL_MARKER" ]]; then unfinished=1; fi
     if [[ -z "$EGS_CONFIG_RESOLVED" ]] || (( unfinished )); then
         if [[ -n "$EGS_CONFIG_RESOLVED" ]]; then
-            log "configure did not finish here last time — running it again"
+            log "configure has to run again in this tree — running it again"
+            # What was built before may come from other compilers. configure
+            # builds egs++ again but reuses the objects it finds; remove them,
+            # and have sync rebuild egs_brachy from the start.
+            if (( ! DRY_RUN )) && [[ -n "$MY_MACHINE" && -d "${HEN_HOUSE%/}/egs++/dso/$MY_MACHINE" ]]; then
+                rm -rf "${HEN_HOUSE%/}/egs++/dso/$MY_MACHINE"
+            fi
+            EB_REBUILD_ALL=1
         fi
         log "configure EGSnrc$( (( NON_INTERACTIVE )) || echo ' (interactive)')..."
         run_egsnrc_configure

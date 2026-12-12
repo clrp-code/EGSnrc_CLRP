@@ -14,6 +14,7 @@ or run `./eb-setup.sh help`.
 | `lib/common.sh` | Options, messages, `resolve_paths` (which tree, config and `EGS_HOME` this run is about), `eb-env.sh`, `release.mk` |
 | `lib/detect.sh` | The `check` report and the "scenario" it prints |
 | `lib/git_ops.sh` | `install` (all variants) and the git `update` |
+| `lib/configure-defaults.exp` | `--non-interactive`: an `expect` script that answers `configure` with its defaults, started from `HEN_HOUSE/scripts` by `run_egsnrc_configure`. EGSnrc's own `configure.expect` is not used: it must be started from the top of the tree, clears `EGS_HOME` (so `--egs-home` is lost) and stops at an existing configuration (so `install` cannot run it again) |
 | `lib/tarball.sh` | Release lookup and download, unpacking, the tarball `update` |
 | `lib/sync.sh` | `sync`: copy egs_brachy from `HEN_HOUSE` to `EGS_HOME/egs_brachy` |
 | `lib/dirty.sh` | Uncommitted changes in a git checkout: the checks, `--stash`, `--strict` |
@@ -55,12 +56,28 @@ Check a change against each of them.
    must be recoverable by running the same command again.
 5. **`--dry-run` changes nothing.** No directory, no download, no marker
    removed.
+6. **A build that succeeds is not a working installation.** `make` finishes
+   with compilers that do not go together (on macOS: `gfortran` from one
+   version of GCC, `g++` from another), and the program then aborts before
+   it prints anything. After every build, `check_egs_brachy_starts` runs
+   egs_brachy once with an input file that does not exist: a working
+   program returns 1, one that cannot start is killed by a signal or not
+   loaded (status 126 or more). On failure the script names the compilers,
+   puts the install marker back, and prints the `install` command that runs
+   `configure` again. That run removes the old egs++ objects and does
+   `make clean` in `EGS_HOME/egs_brachy`, because `configure` and `make`
+   would otherwise reuse objects from the old compilers. It also deletes
+   the object files that `make clean` leaves (`_remove_built_objects`):
+   `eb_iaeaphsp_source` has a Makefile of its own, and an object left there
+   from another C++ compiler makes the link fail. The probe uses
+   `-i`, not `-h`: egs_brachy without an input file crashes even when it
+   is healthy.
 
 ## State the script keeps
 
 | File | Where | Meaning |
 |---|---|---|
-| `.eb-setup-unpacking` | install tree | Install marker: present from the start of unpacking until `configure` has succeeded. Only a tree with it may be unpacked into again. `configure` writes its config before its last steps, so a config alone does not mean it finished. A completed `update` or `sync` removes a leftover marker. |
+| `.eb-setup-unpacking` | install tree | Install marker: present from the start of unpacking until `configure` has succeeded, and put back when the built egs_brachy cannot start (rule 6). Only a tree with it may be unpacked into again. `configure` writes its config before its last steps, so a config alone does not mean it finished. A completed `update` or `sync` removes a leftover marker. |
 | `.eb-setup-release-files` | install tree, and shipped in the release tarball | The files of the installed release. A tarball update moves files on the old list that the new release lacks to `.eb-setup/removed-DATE-TIME/`, before it copies the new files. |
 | `.eb-setup/update-incomplete` | install tree | A tarball update started and its builds have not succeeded. Makes the next `update` continue instead of saying "already at release". |
 | `.eb-setup/install-root` | bootstrap installer | The tree this installer installed. |

@@ -396,7 +396,7 @@ make_fake_tree() {
     # records which config the egs++ build ran with; fails on request
     printf 'all:\n\t@test -z "$$EB_TEST_FAIL"\n\t@test -f "$$EGS_CONFIG"\n\t@echo "$$EGS_CONFIG" > built-with\n' \
         > "$d/HEN_HOUSE/egs++/Makefile"
-    printf 'all:\n\t@true\n' > "$d/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
+    printf 'all:\n\t@true\nclean:\n\t@true\n' > "$d/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile"
 }
 
 # make_other_egsnrc DIR: another, unrelated EGSnrc installation; prints its config.
@@ -1117,6 +1117,100 @@ if echo "$out38" | grep -q '^blocked:rc=1 1 mine=mine$' && echo "$out38" | grep 
     ok "sync stops, with a message, at a directory of the user's that is now a file"
 else
     bad "sync and a directory in the way: $out38"
+fi
+
+# 39) a build that succeeds but gives a program that cannot start (compilers
+#     that do not go together): sync stops and says so instead of reporting a
+#     working installation, check reports it, and install then runs configure
+#     again and rebuilds from the start
+tmp39=$(mktemp -d)
+make_fake_tree "$tmp39"
+src39="$tmp39/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
+# stand-in for egs_brachy: aborts at once while egs_home/broken exists,
+# otherwise answers as the real one does to an input file that is not there
+printf '#!/bin/sh\n[ ! -f "$EGS_HOME/broken" ] || kill -ABRT $$\necho "no such input file"; exit 1\n' > "$src39/exe.sh"
+printf 'all:\n\t@mkdir -p "$$EGS_HOME/bin/t" && cp exe.sh "$$EGS_HOME/bin/t/egs_brachy" && chmod +x "$$EGS_HOME/bin/t/egs_brachy"\nclean:\n\t@echo cleaned >> "$$EGS_HOME/cleaned"\n' > "$src39/Makefile"
+mkdir -p "$tmp39/HEN_HOUSE/scripts" "$tmp39/HEN_HOUSE/log" "$tmp39/HEN_HOUSE/egs++/dso/t"
+echo old > "$tmp39/HEN_HOUSE/egs++/dso/t/old.o"
+# an object of the earlier build that make clean does not reach
+mkdir -p "$tmp39/egs_home/egs_brachy/part"; echo old > "$tmp39/egs_home/egs_brachy/part/old.o"
+cat > "$tmp39/HEN_HOUSE/scripts/configure" <<'CONF'
+#!/bin/sh
+hh="$(cd "$(pwd)/$(dirname "$0")/.." && pwd)"
+printf 'my_machine = t\nHEN_HOUSE = %s/\n' "$hh" > "$hh/specs/t.conf"
+printf 'EGS_HOME: %s/egs_home/\n' "$(cd "$hh/.." && pwd)" > "$hh/log/configure-1.log"
+echo ran >> "$hh/log/configure-runs"
+CONF
+chmod +x "$tmp39/HEN_HOUSE/scripts/configure"
+out39=$(cd "$tmp39" && {
+    export HOME="$tmp39/home" EB_MAX_REPO_ROOT_LEN=500
+    m() { [[ -e .eb-setup-unpacking ]] && echo marker || echo nomarker; }
+    touch egs_home/broken
+    ./eb-setup.sh sync --yes >log-1 2>&1
+    echo "broken:rc=$? $(m) msg=$(grep -c 'was compiled, but it does not start' log-1) sig=$(grep -c 'signal 6' log-1) done=$(grep -c 'sync complete' log-1) fix=$(grep -c 'install --install-dir' log-1)"
+    ./eb-setup.sh check >log-2 2>&1
+    echo "check:$(grep -c 'built but does not start' log-2)"
+    rm egs_home/broken
+    ./eb-setup.sh install --yes --install-dir "$tmp39" >log-3 2>&1
+    echo "fixed:rc=$? $(m) runs=$(grep -c ran HEN_HOUSE/log/configure-runs) old=$([[ -e HEN_HOUSE/egs++/dso/t/old.o ]] && echo kept || echo gone) cleaned=$(grep -c cleaned egs_home/cleaned 2>/dev/null) obj=$([[ -e egs_home/egs_brachy/part/old.o ]] && echo kept || echo gone) starts=$(grep -c 'egs_brachy starts' log-3)"
+    ./eb-setup.sh check >log-4 2>&1
+    echo "check2:$(grep -c 'Fully installed' log-4)"
+    ls egs_home/egs_brachy | grep -c 'eb-setup-start-check' | sed 's/^/left:/'
+} 2>&1 || true)
+if echo "$out39" | grep -q '^broken:rc=1 marker msg=1 sig=1 done=0 fix=1$' && echo "$out39" | grep -q '^check:1$' \
+    && echo "$out39" | grep -q '^fixed:rc=0 nomarker runs=1 old=gone cleaned=1 obj=gone starts=1$' \
+    && echo "$out39" | grep -q '^check2:1$' && echo "$out39" | grep -q '^left:0$'; then
+    ok 'a built egs_brachy that cannot start: reported, and fixed by install'
+else
+    bad "egs_brachy that cannot start: $out39 $(tail -n 5 "$tmp39"/log-* 2>/dev/null)"
+fi
+rm -rf "$tmp39"
+
+# 40) --non-interactive: configure's questions are answered with its defaults,
+#     an existing configuration is overwritten, and --egs-home reaches it
+if command -v expect >/dev/null 2>&1; then
+    tmp40=$(mktemp -d)
+    make_fake_tree "$tmp40"
+    mkdir -p "$tmp40/HEN_HOUSE/scripts" "$tmp40/HEN_HOUSE/log" "$tmp40/eh"
+    touch "$tmp40/.eb-setup-unpacking"
+    # stand-in for configure: asks as the real one does, and asks again until
+    # it is told to overwrite; it only works when started as ./configure
+    cat > "$tmp40/HEN_HOUSE/scripts/configure" <<'CONF'
+#!/bin/sh
+hh="$(cd "$(pwd)/$(dirname "$0")/.." && pwd)"
+printf 'Press enter to continue.\n' >&2; read a
+printf 'Input fortran compiler:   [f77] ' >&2; read f; echo "f77=[$f]" > "$hh/log/answers"
+while true; do
+    printf 'Choose a configuration name:   [t.conf] ' >&2; read a
+    printf 'Do you want to overwrite ? (yes/no) ' >&2; read yn
+    echo "overwrite=[$yn]" >> "$hh/log/answers"
+    [ "$yn" = yes ] && break
+done
+printf 'Do you want to finalize for you? (yes/no): ' >&2; read a; echo "finalize=[$a]" >> "$hh/log/answers"
+printf 'Choose a directory for your user codes:   [%s] ' "$EGS_HOME" >&2; read a
+printf 'Choose 1 (all), 2 (some) or 3 (none):   [3] ' >&2; read a; echo "codes=[$a]" >> "$hh/log/answers"
+printf 'my_machine = t\nHEN_HOUSE = %s/\n' "$hh" > "$hh/specs/t.conf"
+printf 'EGS_HOME: %s/\n' "${EGS_HOME%/}" > "$hh/log/configure-1.log"
+[ ! -f "$hh/log/fail" ] || exit 3
+CONF
+    chmod +x "$tmp40/HEN_HOUSE/scripts/configure"
+    out40=$(cd "$tmp40" && {
+        export HOME="$tmp40/home" EB_MAX_REPO_ROOT_LEN=500
+        ./eb-setup.sh install --yes --non-interactive --install-dir "$tmp40" --egs-home "$tmp40/eh" >log-1 2>&1 </dev/null
+        echo "a:rc=$? $(tr '\n' ' ' < HEN_HOUSE/log/answers)done=$(grep -c 'install complete' log-1) home=$(grep -c "detected EGS_HOME=.*/eh/" log-1)"
+        touch .eb-setup-unpacking HEN_HOUSE/log/fail
+        ./eb-setup.sh install --yes --non-interactive --install-dir "$tmp40" --egs-home "$tmp40/eh" >log-2 2>&1 </dev/null
+        echo "b:rc=$? failed=$(grep -c 'EGSnrc configure failed' log-2) done=$(grep -c 'install complete' log-2)"
+    } 2>&1 || true)
+    if echo "$out40" | grep -q '^a:rc=0 f77=\[\] overwrite=\[yes\] finalize=\[yes\] codes=\[\] done=1 home=1$' \
+        && echo "$out40" | grep -q '^b:rc=1 failed=1 done=0$'; then
+        ok '--non-interactive answers configure and reports its failure'
+    else
+        bad "--non-interactive: $out40 $(tail -n 8 "$tmp40"/log-* 2>/dev/null)"
+    fi
+    rm -rf "$tmp40"
+else
+    ok '--non-interactive (not run: the expect command is not installed)'
 fi
 
 echo "---"

@@ -138,7 +138,7 @@ Commands:
   check     Report EGS_CONFIG, EGS_HOME, install scenario, and suggested next step
   install   Fetch or unpack release sources, run configure (if needed), sync to EGS_HOME
   update    Pull latest release (git tree) or download and merge release tarball (no-git)
-  sync      Copy egs_brachy from HEN_HOUSE to EGS_HOME and rebuild
+  sync      Copy egs_brachy from HEN_HOUSE to EGS_HOME, rebuild, and check that it starts
   env       Print shell exports and write eb-env.sh (source this file in new terminals)
   help      Show this message
 
@@ -149,7 +149,9 @@ Options (global):
                        copy that sync and update work on (default: the one in use)
   --from-tarball PATH  Use a local EGSnrc_CLRP-egs_brachy-VERSION.tar.gz (install or update)
   --git                Clone EGSnrc_CLRP from GitHub instead of downloading a release tarball
-  --non-interactive    Run configure.expect where applicable (needs the expect command)
+  --non-interactive    install: answer configure's questions with its defaults
+                       and overwrite an existing configuration (needs the
+                       expect command)
   --yes                Do not ask before sync overwrites files in EGS_HOME/egs_brachy
   --dry-run            Print planned commands without changing anything
   --strict             Also stop a git update when the checkout has untracked files
@@ -187,6 +189,12 @@ Files in EGS_HOME/egs_brachy:
   sync and update only touch files that come with egs_brachy. Your own input and
   output files are left alone. A file that is replaced, or that a new release no
   longer ships, is moved to EGS_HOME/egs_brachy.pre-sync-DATE-TIME/ first.
+
+After each build:
+  install, update and sync start the compiled egs_brachy once. If it cannot
+  start (usually: Fortran and C++ compilers of different versions were given
+  to configure), they stop, say so, and print the command that runs
+  configure again.
 
 Another EGSnrc on the same computer:
   An EGS_CONFIG that points to a different EGSnrc installation is ignored;
@@ -597,6 +605,30 @@ eb_on_exit() {
     if declare -F pop_git_stashes >/dev/null; then pop_git_stashes || true; fi
     if declare -F tarball_cleanup_temp >/dev/null; then tarball_cleanup_temp || true; fi
     exit "$rc"
+}
+
+# Runs the compiled egs_brachy once, with an input file that does not exist,
+# and prints its exit status. A program that works says that the file is
+# missing and returns 1. One that cannot start is killed by a signal or is not
+# loaded at all (status 126 or more); this happens e.g. on macOS when the
+# Fortran and C++ compilers given to configure are different versions of GCC.
+# Nothing is written to EGS_HOME.
+eb_start_status() {
+    local exe rc=0
+    exe="$(eb_executable)"
+    {
+        (
+            export_egs_env || true
+            cd "$(eb_dest_path)" && exec "$exe" -i eb-setup-start-check
+        ) >/dev/null 2>&1 </dev/null
+    } 2>/dev/null || rc=$?
+    echo "$rc"
+}
+
+# "$1 --version", first line; empty when the compiler cannot be run.
+_compiler_version_line() {
+    [[ -n "$1" ]] || return 0
+    "$1" --version 2>/dev/null | sed -n '1p' || true
 }
 
 # Printed after a successful update.

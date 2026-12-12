@@ -30,6 +30,8 @@ detect_scenario() {
     if [[ ! -f "$(eb_dest_path)/Makefile" ]]; then
         SCENARIO="E"; SCENARIO_DESC="Configured but egs_brachy not in EGS_HOME"; return; fi
     if [[ -x "$(eb_executable)" ]]; then
+        if (( $(eb_start_status) >= 126 )); then
+            SCENARIO="G"; SCENARIO_DESC="egs_brachy is built but does not start"; return; fi
         SCENARIO="F"; SCENARIO_DESC="Fully installed"; return; fi
     SCENARIO="E"; SCENARIO_DESC="egs_brachy in EGS_HOME but not built"
 }
@@ -84,6 +86,8 @@ print_check_report() {
            echo "      Get the eb-setup installer from https://github.com/clrp-code/EGSnrc_CLRP/releases"
            echo "      and run its eb-setup.sh install (it installs to ~/EGSnrc_CLRP)" ;;
         E) echo "Next: eb-setup.sh sync" ;;
+        G) echo "Next: eb-setup.sh sync  (it says what is wrong and how to fix it;"
+           echo "      usually the compilers given to configure do not go together)" ;;
         F) echo "Next: eb-setup.sh update"; echo "       (offline: update --from-tarball PATH)"; echo "       cd \"$(eb_dest_path)\" && make test" ;;
     esac
 }
