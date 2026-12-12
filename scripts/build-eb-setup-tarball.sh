@@ -38,6 +38,8 @@ rm -rf "$STAGING"
 mkdir -p "$STAGING"
 cp "$ROOT/eb-setup.sh" "$STAGING/"
 cp -R "$ROOT/scripts" "$STAGING/"
+# shown by "eb-setup.sh help" and "check" (there is no release.mk or .git here)
+printf '%s\n' "$VERSION" > "$STAGING/.eb-setup-version"
 
 tar -czf "$ARCHIVE" -C "$OUT_DIR" "$DIR"
 echo "Wrote $ARCHIVE"

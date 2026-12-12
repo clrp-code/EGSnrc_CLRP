@@ -28,12 +28,18 @@ Examples:
   $(basename "$0") 1.0.0-alpha.1
   ./scripts/build-test-tarballs.sh   # alpha.1 + alpha.2 for install/update tests
 
-Run from feature/eb-setup with submodules initialized:
+Run with submodules initialized:
   git submodule update --init --recursive
 EOF
 }
 
 [[ -n "$VERSION" ]] || { usage; exit 1; }
+# the staging directory dist/NAME is deleted below: NAME must be a plain name
+case "${EB_INSTALL_TREE_NAME:-EGSnrc_CLRP}" in
+    .|..|*/*|-*)
+        echo "error: EB_INSTALL_TREE_NAME must be a plain directory name, not '${EB_INSTALL_TREE_NAME}'" >&2
+        exit 1 ;;
+esac
 [[ -f "$ROOT/eb-setup.sh" ]] || { echo "error: run from EGSnrc_CLRP repo root" >&2; exit 1; }
 [[ -f "$ROOT/HEN_HOUSE/specs/unix.spec" ]] || { echo "error: HEN_HOUSE missing" >&2; exit 1; }
 [[ -f "$ROOT/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/Makefile" ]] || {
@@ -55,9 +61,13 @@ if git -C "$EB_SUB" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     EB_HASH="$(git -C "$EB_SUB" rev-parse --short=7 HEAD)"
 fi
 
+# start from an empty staging directory: files left by an earlier build would
+# otherwise end up in this tarball
+rm -rf "$STAGING"
 mkdir -p "$STAGING"
 rsync -a \
     --exclude='.git/' \
+    --exclude='.eb-setup/' \
     --exclude='.github/' \
     --exclude='.cursor/' \
     --exclude='dist/' \
@@ -76,6 +86,13 @@ EGS_RELEASE = -DEGS_RELEASE="\"${VERSION}\""
 EGS_CLRP_HASH = -DEGS_CLRP_HASH="\"${CLRP_HASH}\""
 EGS_BRACHY_HASH = -DEGS_BRACHY_HASH="\"${EB_HASH}\""
 EOF
+
+# The list of files in this release: an update compares it with the next
+# release to remove what that one no longer ships (scripts/lib/tarball.sh).
+: > "${STAGING}/.eb-setup-release-files"
+(cd "$STAGING" && find . \( -type f -o -type l \) | sed 's|^\./||' | LC_ALL=C sort) \
+    > "${OUT_DIR}/.release-files.$$"
+mv "${OUT_DIR}/.release-files.$$" "${STAGING}/.eb-setup-release-files"
 
 tar -czf "$ARCHIVE" -C "$OUT_DIR" "$DIR"
 echo "Wrote $ARCHIVE"

@@ -1,0 +1,49 @@
+# Answers the questions of EGSnrc's configure for "eb-setup.sh --non-interactive".
+# Run by run_egsnrc_configure (git_ops.sh) as: expect configure-defaults.exp
+# from HEN_HOUSE/scripts, the directory configure has to be started from.
+#
+# Every question gets the default that configure suggests, except:
+#   - an existing configuration of the same name is overwritten (this is what
+#     happens when install runs configure again in the same tree);
+#   - the per-user step (finalize_egs_foruser) is run;
+#   - a failed egs++ build is not retried: configure then ends with an error.
+# The default for the user-code directory is EGS_HOME, which eb-setup.sh sets
+# from --egs-home; the default for "which user codes to compile" is none,
+# which is right here because sync builds egs_brachy afterwards.
+#
+# HEN_HOUSE/scripts/configure.expect is not used: it has to be started from
+# the top of the tree, it clears EGS_HOME, and it stops at a configuration
+# that exists.
+
+# configure compiles EGSnrc and egs++ between two questions: allow for that
+set timeout 3600
+
+spawn ./configure
+expect {
+    -re {Do you want to overwrite ?\? \(yes/no\)}  { send "yes\n"; exp_continue }
+    "Do you want to finalize for"                  { send "yes\n"; exp_continue }
+    "Do you want to retry? (yes/no)"               { send "no\n";  exp_continue }
+    "Press enter to continue."                     { send "\n";    exp_continue }
+    "Input fortran compiler:"                      { send "\n";    exp_continue }
+    "Input standard compilation flags:"            { send "\n";    exp_continue }
+    "Input optimization flags:"                    { send "\n";    exp_continue }
+    "Input flags for debugging:"                   { send "\n";    exp_continue }
+    "Input libraries that your compiler may need:" { send "\n";    exp_continue }
+    "Input C compiler:"                            { send "\n";    exp_continue }
+    "Input C compiler flags to use:"               { send "\n";    exp_continue }
+    "Input path to EGSnrc HEN_HOUSE directory:"    { send "\n";    exp_continue }
+    "Choose a configuration name:"                 { send "\n";    exp_continue }
+    "Input C++ compiler:"                          { send "\n";    exp_continue }
+    "Input option to change, or enter to proceed:" { send "\n";    exp_continue }
+    "Choose a directory for your user codes:"      { send "\n";    exp_continue }
+    "Choose 1 (all), 2 (some) or 3 (none):"        { send "\n";    exp_continue }
+    timeout {
+        puts stderr "\neb-setup: configure has printed nothing for an hour (it may be waiting for an answer that --non-interactive does not know); stopping it"
+        exit 1
+    }
+    eof
+}
+set result [wait]
+# {pid spawn_id os_error status}: os_error is -1 when configure could not be run
+if {[lindex $result 2] != 0} { exit 1 }
+exit [lindex $result 3]
