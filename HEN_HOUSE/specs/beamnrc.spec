@@ -133,12 +133,12 @@ endif
 
 EGS_RELEASE =
 EGS_RELEASE_NAME :=
+ifneq ($(HEN_HOUSE),)
 ifeq ($(OS),Windows_NT)
-    ifeq ($(USING_GIT),true)
-        EGS_RELEASE_NAME := $(shell cmd /C git describe --tags --abbrev=0 --match "egs_brachy-*" 2>NUL | sed s/^egs_brachy-//)
-    endif
+    EGS_RELEASE_NAME := $(shell cmd /C git -C "$(HEN_HOUSE).." describe --tags --abbrev=0 --match "egs_brachy-*" 2>NUL | sed s/^egs_brachy-//)
 else
-    EGS_RELEASE_NAME := $(shell if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then git describe --tags --abbrev=0 --match 'egs_brachy-*' 2>/dev/null | sed -e 's/^egs_brachy-//'; fi)
+    EGS_RELEASE_NAME := $(shell if git -C '$(HEN_HOUSE)/..' rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -C '$(HEN_HOUSE)/..' describe --tags --abbrev=0 --match 'egs_brachy-*' 2>/dev/null | sed -e 's/^egs_brachy-//'; fi)
+endif
 endif
 ifneq ($(strip $(EGS_RELEASE_NAME)),)
     EGS_RELEASE = -DEGS_RELEASE="\"$(strip $(EGS_RELEASE_NAME))\""
