@@ -49,4 +49,4 @@ include $(SPEC_DIR)egspp_libs.spec
 
 $(make_depend)
 
-$(DSO2)egs_linternal.$(obje): ..$(DSEP)..$(DSEP)geometry$(DSEP)egs_glib$(DSEP)egs_glib.h
+$(DSO2)egs_internal_source.$(obje): ..$(DSEP)..$(DSEP)geometry$(DSEP)egs_glib$(DSEP)egs_glib.h
