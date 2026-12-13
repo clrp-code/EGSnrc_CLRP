@@ -43,7 +43,7 @@ lib_files = egs_internal_source
 my_deps = $(common_source_deps)
 extra_dep = $(addprefix $(DSOLIBS), $(my_deps))
 
-link2_libs = egspp egs_glib
+link2_libs = egspp egs_glib egs_ndgeometry
 
 include $(SPEC_DIR)egspp_libs.spec
 

@@ -246,5 +246,6 @@ egs_lattice: egs_gtransformed
 egs_glib: egs_nd_geometry egs_planes
 egs_rz: egs_planes egs_cylinders egs_nd_geometry
 egs_dose_scoring: egs_mesh
+egs_internal_source: egs_glib egs_nd_geometry
 
 .PHONY: libs $(all_libs) clean realclean
