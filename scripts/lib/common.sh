@@ -536,8 +536,9 @@ write_release_mk() {
         && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         have_git=1
         clrp="$(git -C "$REPO_ROOT" rev-parse --short=7 HEAD)"
-        rel="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 2>/dev/null \
-            | sed -e 's/^v//' -e 's/^egs_brachy-//' || true)"
+        # only EGSnrc_CLRP tags name a release; NRC's (v2026) do not
+        rel="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'egs_brachy-*' 2>/dev/null \
+            | sed -e 's/^egs_brachy-//' || true)"
     fi
     if [[ -n "${EB_SUBMODULE:-}" && -e "$EB_SUBMODULE/.git" ]] \
         && git -C "$EB_SUBMODULE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

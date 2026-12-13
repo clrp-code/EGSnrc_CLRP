@@ -142,14 +142,25 @@ else
     GIT_HASH = -DGIT_HASH="\"$(shell if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then git rev-parse --short=7 HEAD; fi)\""
 endif
 
-# Release label: nearest annotated tag (strip leading v or egs_brachy-); empty if not in git.
+# Release label: the nearest EGSnrc_CLRP tag (egs_brachy-<name>), without the
+# egs_brachy- prefix. Other tags, such as NRC's v2026, are not EGSnrc_CLRP
+# releases and are not used. Not set when there is no such tag or no git.
+# git looks in the EGSnrc_CLRP tree ($(HEN_HOUSE)/..), like the two SHA lines
+# below, not in the directory make runs in, which can be outside the tree.
+# The tree must be a git checkout itself (.git in it): a tree without one,
+# unpacked inside another repository, is not named after that repository.
+# The prefix is removed by make, so that no sed is needed.
 EGS_RELEASE =
+EGS_RELEASE_NAME :=
+ifneq ($(HEN_HOUSE),)
 ifeq ($(OS),Windows_NT)
-    ifeq ($(USING_GIT),true)
-        EGS_RELEASE = -DEGS_RELEASE="\"$(shell cmd /C git describe --tags --abbrev=0 2>NUL | sed s/^v// | sed s/^egs_brachy-//)\""
-    endif
+    EGS_RELEASE_NAME := $(patsubst egs_brachy-%,%,$(shell cmd /C git -C "$(HEN_HOUSE).." describe --tags --abbrev=0 --match "egs_brachy-*" 2>NUL))
 else
-    EGS_RELEASE = -DEGS_RELEASE="\"$(shell if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then git describe --tags --abbrev=0 2>/dev/null | sed -e 's/^v//' -e 's/^egs_brachy-//'; fi)\""
+    EGS_RELEASE_NAME := $(patsubst egs_brachy-%,%,$(shell if test -e '$(HEN_HOUSE)/../.git' && git -C '$(HEN_HOUSE)/..' rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -C '$(HEN_HOUSE)/..' describe --tags --abbrev=0 --match 'egs_brachy-*' 2>/dev/null; fi))
+endif
+endif
+ifneq ($(strip $(EGS_RELEASE_NAME)),)
+    EGS_RELEASE = -DEGS_RELEASE="\"$(strip $(EGS_RELEASE_NAME))\""
 endif
 
 # CLRP fork and egs_brachy submodule SHAs (overridden by release.mk for tarball / eb-setup installs).
