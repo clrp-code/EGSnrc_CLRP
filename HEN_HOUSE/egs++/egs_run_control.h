@@ -59,6 +59,7 @@ inline void addRunControlBlock(shared_ptr<EGS_InputStruct> blockPtr) {
     runBlock->addSingleInput("max cpu hours allowed", false, "The number hours after which the simulation will be haulted. Defaults to -1, which is no limit.");
     runBlock->addSingleInput("statistical accuracy sought", false, "The statistical uncertainty for a particular quantity of interest, below which the simulation will be haulted. Note that the quantity must be defined by the application (e.g. the cavity dose in egs_chamber), and in general is undefined (e.g. this input does nothing for egs_app).");
     runBlock->addSingleInput("geometry error limit", false, "The number of geometry errors that will be allowed to occur, before haulting the simulation. Defaults to 0.");
+    runBlock->addSingleInput("store geometry steps", false, "Whether to keep the last geometry steps, which are printed when a geometry error occurs. A step is stored at every boundary check, so this slows down the simulation; turn it on to investigate a geometry error. Defaults to no.", {"no", "yes"});
     runBlock->addSingleInput("calculation", false, "The calculation type: first (default, runs a new simulation), resume (continue a crashed simulation), analyze (prints results), combine (combines results from a parallel run). Defaults to 'first'.", {"first", "resume", "analyze", "combine"});
     runBlock->addSingleInput("rco type", false, "The type of run control object to use for parallel runs: simple (each job runs ncase divided by the number of jobs, with no communication between jobs), uniform (as simple, but the last job can combine the results when all jobs are done) or balanced (jobs share the histories through a job control file in the user code directory). Defaults to balanced.", {"simple", "uniform", "balanced"});
     runBlock->addSingleInput("interval wait time", false, "For the uniform run control object, the time in ms to wait between checks that all parallel jobs have completed. Defaults to 1000.");
@@ -78,6 +79,7 @@ inline string addRunControlExample() {
     max cpu hours allowed       = 0.5   #[optional]
     calculation                 = first #[optional]
     geometry error limit        = 2     #[optional]
+    store geometry steps        = no    #[optional]
 :stop run control:
 )"};
     return example;

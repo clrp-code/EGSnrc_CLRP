@@ -112,7 +112,7 @@ EGS_EXPORT void EGS_Application::setActiveApplication(EGS_Application *a) {
     active_egs_application = a;
 };
 
-int EGS_Application::userScoring(int iarg, int ir) {
+int EGS_Application::userScoringWithObjects(int iarg, int ir) {
     if (a_objects) {
         int early_return = 0;
         for (int j=0; j<a_objects[iarg].size(); ++j) {
@@ -160,57 +160,14 @@ void EGS_Application::checkEnvironmentVar(int &argc, char **argv,
     }
 }
 
-class EGS_LOCAL EGS_GeometryHistory {
-public:
-    struct Step {
-        EGS_Vector x, u;
-        EGS_Float  twant, t;
-        int        ireg, inew;
-        Step() {};
-        Step(int Ireg, int Inew, const EGS_Vector &X, const EGS_Vector &U,
-             EGS_Float Twant, EGS_Float T) : x(X), u(U), twant(Twant), t(T),
-            ireg(Ireg), inew(Inew) {};
-        void show() const {
-            egsWarning("old region=%d, position=(%g,%g,%g), "
-                       "direction=(%g,%g,%g) intended step=%g, new region=%d, "
-                       "step=%g\n",ireg,x.x,x.y,x.z,u.x,u.y,u.z,twant,inew,t);
-        };
-    };
-
-    EGS_GeometryHistory(int N=2) : steps(new Step [N]), nsize(N), ns(0),
-        wrap(false) {};
-    ~EGS_GeometryHistory() {
-        delete [] steps;
-    };
-    void  addStep(int ireg, int inew, const EGS_Vector &x,
-                  const EGS_Vector &u, EGS_Float twant, EGS_Float t) {
-        steps[ns++] = Step(ireg,inew,x,u,twant,t);
-        if (ns >= nsize) {
-            ns = 0;
-            wrap = true;
-        }
-    };
-    void reportHistory() const {
-        int nhave = wrap ? nsize : ns;
-        egsWarning("\n************** Last %d geometry steps:\n",nhave);
-        if (wrap) {
-            for (int j=ns; j<nsize; j++) {
-                steps[j].show();
-            }
-        }
-        for (int j=0; j<ns; j++) {
-            steps[j].show();
-        }
-    };
-
-    Step  *steps;
-    int   nsize;
-    int   ns;
-    bool  wrap;
-};
-
 void EGS_Application::reportGeometryError() {
-    ghistory->reportHistory();
+    if (store_geometry_steps) {
+        ghistory->reportHistory();
+    }
+    else {
+        egsWarning("\n  To print the last geometry steps with a geometry error,"
+                   " set 'store geometry steps = yes' in the run control input.\n");
+    }
 
     // check if we are over the tolerated limit for geometry errors
     run->geomErrorCount++;
@@ -221,15 +178,11 @@ void EGS_Application::reportGeometryError() {
     }
 }
 
-void EGS_Application::storeGeometryStep(int ireg, int inew,
-                                        const EGS_Vector &x, const EGS_Vector &u, EGS_Float twant, EGS_Float t) {
-    ghistory->addStep(ireg,inew,x,u,twant,t);
-}
 
 EGS_Application::EGS_Application(int argc, char **argv) : input(0), geometry(0),
     source(0), rndm(0), run(0), simple_run(false), uniform_run(false), current_case(0),
     last_case(0), data_out(0), data_in(0), a_objects(0),
-    ghistory(new EGS_GeometryHistory) {
+    ghistory(new EGS_GeometryHistory), store_geometry_steps(false) {
 
     app_index = n_apps++;
 
