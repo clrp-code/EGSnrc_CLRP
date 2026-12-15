@@ -152,19 +152,8 @@ be initialised. `build-eb-setup-tarball.sh VERSION` packs the installer and
 writes the version to `.eb-setup-version`.
 
 Releases are built by `.github/workflows/release-tarball.yml`, which calls
-these two scripts:
-
-1. Tag and release `clrp-code/egs_brachy`.
-2. In this repository (branch `egs_brachy`), move the submodule
-   `HEN_HOUSE/user_codes/egs_brachy` to the tagged commit and push.
-3. Optional: run the "Release tarball" workflow by hand with a version. It
-   builds the tarballs as workflow artifacts and creates no release.
-4. Push the tag `egs_brachy-VERSION` here. The workflow builds
-   `EGSnrc_CLRP-egs_brachy-VERSION.tar.gz`,
-   `EGSnrc_CLRP-eb-setup-VERSION.tar.gz` and a `-src` tarball, and creates the
-   GitHub release.
-5. A tag containing `alpha` or `beta` gives a draft pre-release, which has to
-   be published by hand. `update` and `install` skip draft releases.
+these two scripts when a tag `egs_brachy-VERSION` is pushed. The steps of a
+release, and the branches they use, are in [RELEASING.md](../RELEASING.md).
 
 The asset names are part of the interface: `_tarball_pick_asset_url` looks for
 `EGSnrc_CLRP-egs_brachy-VERSION.tar.gz` and skips names containing `-src`.
