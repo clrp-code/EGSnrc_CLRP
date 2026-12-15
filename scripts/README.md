@@ -109,6 +109,8 @@ openrsync) and on Linux (GNU tools). Things that have gone wrong:
   `EGS_HOME`, which `make -C` reads from another directory.
 - **`stat`, `sed -i`, `readlink -f`** differ between BSD and GNU. See `_mtime`
   for the pattern; avoid the other two.
+- **Call make with `run_make`**, which adds the number of jobs (`--jobs`).
+  `configure` gets that number through `EGS_MAKE_JOBS`.
 - **Paths with spaces** occur. Quote everything; read lists with
   `while IFS= read -r`.
 

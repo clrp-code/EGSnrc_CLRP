@@ -14,6 +14,7 @@ source "$ROOT/scripts/lib/git_ops.sh"
 main() {
     parse_args "$@"
     if [[ "$EB_CMD" == help ]]; then usage; return 0; fi
+    resolve_jobs
     trap eb_on_exit EXIT
     select_tree_from_install_dir
     resolve_paths

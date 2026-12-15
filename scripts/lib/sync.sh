@@ -213,7 +213,7 @@ cmd_sync() {
         _remove_built_objects "$(eb_dest_path)"
     fi
     log "compiling egs_brachy..."
-    run make -C "$(eb_dest_path)"
+    run_make -C "$(eb_dest_path)"
     check_egs_brachy_starts
     # (during install the marker is handled there: sync is its last step)
     if [[ "$EB_CMD" != install ]]; then clear_install_marker; fi
