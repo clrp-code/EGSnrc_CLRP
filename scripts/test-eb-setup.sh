@@ -1241,13 +1241,19 @@ out41=$(cd "$tmp41/t" && {
     for j in 0 abc 2.5; do
         ./eb-setup.sh sync --yes --jobs $j >log-bad 2>&1; echo "bad:rc=$? $(grep -c 'must be a positive integer' log-bad)"
     done
+    # commands that compile nothing do not look at it
+    for c in check env; do
+        EGS_MAKE_JOBS=0 ./eb-setup.sh $c >log-bad 2>&1 || true
+        echo "unused:$(grep -c 'must be a positive integer' log-bad)"
+    done
     touch .eb-setup-unpacking
     ./eb-setup.sh install --yes --jobs 4 --install-dir "$tmp41/t" >/dev/null 2>&1 </dev/null
     echo "configure:$(cat HEN_HOUSE/log/jobs)"
 } 2>&1 || true)
 if echo "$out41" | grep -q '^option:rc=0 -j 3$' && echo "$out41" | grep -q '^variable:-j 2$' \
     && echo "$out41" | grep -q '^both:-j 5$' && echo "$out41" | grep -q "^default:-j $ncpu41\$" \
-    && [[ "$(echo "$out41" | grep -c '^bad:rc=1 1$')" == 3 ]] && echo "$out41" | grep -q '^configure:4$'; then
+    && [[ "$(echo "$out41" | grep -c '^bad:rc=1 1$')" == 3 ]] \
+    && [[ "$(echo "$out41" | grep -c '^unused:0$')" == 2 ]] && echo "$out41" | grep -q '^configure:4$'; then
     ok '--jobs reaches make and configure'
 else
     bad "--jobs: $out41"
