@@ -183,6 +183,8 @@ fi
 # 11) is_release_install_tree tells a release tree from a git checkout. The
 #     trees are throw-away ones: the tests can be run from either kind.
 fake_tree=$(mktemp -d)
+# remove it even if a step below fails and set -e stops the script
+trap 'rm -rf "$fake_tree"' EXIT
 mkdir -p "$fake_tree/HEN_HOUSE/specs"
 touch "$fake_tree/eb-setup.sh" "$fake_tree/HEN_HOUSE/specs/unix.spec"
 tree_kind() {
@@ -190,23 +192,25 @@ tree_kind() {
         source "'"$ROOT"'/scripts/lib/common.sh"
         source "'"$ROOT"'/scripts/lib/tarball.sh"
         REPO_ROOT="$1"
-        is_release_install_tree && echo release || echo git
+        is_release_install_tree && echo release || echo not-release
     ' sh "$fake_tree" 2>&1
 }
-tree_out2=$(tree_kind)
+tree_release=$(tree_kind)
 # a git checkout has .git, a directory (or a file in a worktree or submodule)
-mkdir "$fake_tree/.git"; tree_out=$(tree_kind)
-rmdir "$fake_tree/.git"; touch "$fake_tree/.git"; tree_out3=$(tree_kind)
+mkdir "$fake_tree/.git"; tree_git_dir=$(tree_kind)
+rmdir "$fake_tree/.git"; touch "$fake_tree/.git"; tree_git_file=$(tree_kind)
 rm -rf "$fake_tree"
-if [[ "$tree_out" == git && "$tree_out3" == git ]]; then
+trap - EXIT
+if [[ "$tree_git_dir" == not-release && "$tree_git_file" == not-release ]]; then
     ok 'is_release_install_tree false on git dev tree'
 else
-    bad "is_release_install_tree should be false on git tree: $tree_out $tree_out3"
+    bad "is_release_install_tree should be false on git tree:" \
+        ".git directory: $tree_git_dir, .git file: $tree_git_file"
 fi
-if [[ "$tree_out2" == release ]]; then
+if [[ "$tree_release" == release ]]; then
     ok 'is_release_install_tree true on fake release tree'
 else
-    bad "is_release_install_tree fake tree: $tree_out2"
+    bad "is_release_install_tree fake tree: $tree_release"
 fi
 
 # 12) GitHub release JSON asset picker (offline fixture)
