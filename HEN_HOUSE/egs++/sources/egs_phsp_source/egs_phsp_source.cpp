@@ -531,6 +531,10 @@ extern "C" {
         srcBlockInput->addSingleInput("weight window", false, "A weight window, outside of which particles are discarded: 'wtmin wtmax'. This allows you to discard high weight particles.");
         srcBlockInput->addSingleInput("recycle photons", false, "The number of time to recycle each photon. E.g. set to 1 to use each photon twice. Set <1 or neglect to disable.");
         srcBlockInput->addSingleInput("recycle electrons", false, "The number of time to recycle each electron. E.g. set to 1 to use each electron twice. Set <1 or neglect to disable.");
+        srcBlockInput->addSingleInput("filter type", false, "The type of filter on the latch of the particles, from 0 to 3. Used together with 'latch setting'. See the documentation for details.");
+        srcBlockInput->addSingleInput("latch setting", false, "The bits of the latch to filter on, as a string of 0 and 1 (two strings for filter type 0).");
+        srcBlockInput->addSingleInput("reuse photons", false, "The number of times each photon is used.");
+        srcBlockInput->addSingleInput("reuse electrons", false, "The number of times each electron or positron is used.");
     }
 
     EGS_PHSP_SOURCE_EXPORT string getExample() {

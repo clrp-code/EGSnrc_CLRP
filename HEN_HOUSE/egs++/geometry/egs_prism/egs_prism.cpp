@@ -64,6 +64,8 @@ extern "C" {
 
         geomBlockInput->addSingleInput("closed", false, "Two inputs that define the distance from the top and bottom prism plane to the plane used to define the polygon");
         geomBlockInput->addSingleInput("points", true, "A list of 2D or 3D (for type=EGS_Prism) positions. For 3D points, they must reside on a plane. These create a polygon that define the base of the prism.");
+        geomBlockInput->addSingleInput("open triangle", false, "Set to 1 for a triangle that is open on one side.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_PRISM_EXPORT string getExample() {

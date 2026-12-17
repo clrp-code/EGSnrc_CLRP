@@ -139,6 +139,7 @@ extern "C" {
         ausBlockInput->addSingleInput("stop scoring", false, "The history at which to stop recording tracks. Defaults to 1024.");
         ausBlockInput->addSingleInput("buffer size", false, "The number of tracks to save in a buffer before writing out to a file. Defaults to 1024.");
         ausBlockInput->addSingleInput("file name addition", false, "A string that is appended to the input file name for the .ptracks file");
+        ausBlockInput->addSingleInput("include time index", false, "Whether to write the time index to the tracks file. By default, it is written if there is a dynamic source or geometry.", {"yes", "no"});
     }
 
     EGS_TRACK_SCORING_EXPORT string getExample() {

@@ -694,6 +694,7 @@ extern "C" {
         // Format: name, isRequired, description, vector string of allowed values
         geomBlockInput->addSingleInput("radii", true, "A list of sphere radii, in increasing order.");
         geomBlockInput->addSingleInput("midpoint", false, "The position of the middle of the spheres (x, y, z)");
+        geomBlockInput->addSingleInput("type", false, "The type of geometry: full spheres, or a spherical shell, which has no region inside of the first radius. Defaults to EGS_cSpheres.", {"EGS_cSpheres", "shell"});
     }
 
     EGS_SPHERES_EXPORT string getExample() {

@@ -51,6 +51,7 @@ extern "C" {
         setBaseGeometryInputs();
 
         geomBlockInput->getSingleInput("library")->setValues({"egs_space"});
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_SPACE_EXPORT shared_ptr<EGS_BlockInput> getInputs() {

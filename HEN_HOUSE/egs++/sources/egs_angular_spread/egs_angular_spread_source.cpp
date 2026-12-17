@@ -117,6 +117,7 @@ extern "C" {
         // Format: name, isRequired, description, vector string of allowed values
         srcBlockInput->addSingleInput("source name", true, "The name of a previously defined source.");
         srcBlockInput->addSingleInput("sigma", false, "If positive, it is the sigma of the Gaussian distribution in degrees. If negative, it is the FWHM of the distribution.");
+        srcBlockInput->addSingleInput("fwhm", false, "The full width at half maximum of the angular distribution in degrees, instead of 'sigma'.");
     }
 
     EGS_ANGULAR_SPREAD_SOURCE_EXPORT string getExample() {

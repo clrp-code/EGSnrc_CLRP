@@ -124,6 +124,7 @@ extern "C" {
         posPtr->addDependency(fpPtr, "", true);
         posPtr->addDependency(slabPtr, "", true);
         posPtr->addDependency(numPtr, "", true);
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_PLANES_EXPORT string getExample() {

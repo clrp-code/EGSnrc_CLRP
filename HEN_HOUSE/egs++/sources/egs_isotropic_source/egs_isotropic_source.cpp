@@ -226,6 +226,8 @@ extern "C" {
         srcBlockInput->addSingleInput("max theta", false, "The maximum theta angle in degrees, to restrict the directions of source particles. Defaults to 180.");
         srcBlockInput->addSingleInput("min phi", false, "The minimum phi angle in degrees, to restrict the directions of source particles. Defaults to 0.");
         srcBlockInput->addSingleInput("max phi", false, "The maximum phi angle in degrees, to restrict the directions of source particles. Defaults to 360.");
+        srcBlockInput->addSingleInput("medium selection", false, "Which media of the geometry to emit particles from.", {"IncludeAll", "ExcludeAll", "IncludeSelected", "ExcludeSelected"});
+        srcBlockInput->addSingleInput("selected media", false, "The names of the media to include or exclude, according to 'medium selection'.");
     }
 
     EGS_ISOTROPIC_SOURCE_EXPORT string getExample() {

@@ -691,6 +691,8 @@ extern "C" {
         geomBlockInput->addSingleInput("TB medium", false, "The trabecular bone medium name.");
         geomBlockInput->addSingleInput("BM medium", false, "The bone marrow medium name.");
         geomBlockInput->addSingleInput("micro matrix", false, "The binary micro matrix filename followed by organ indices (defined in the media data file).");
+        geomBlockInput->addSingleInput("micro matrix folder", false, "The folder of the micro matrix files.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_VHP_EXPORT string getExample() {

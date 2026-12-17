@@ -1142,6 +1142,8 @@ extern "C" {
         // Format: name, isRequired, description, vector string of allowed values
         geomBlockInput->addSingleInput("file", true, "The full filepath to the .msh, .node or .ele file, including the extension.");
         geomBlockInput->addSingleInput("scale", false, "Apply a multiplative scaling factor to positions. E.g. if your model is in mm, scale to cm using scale=0.1.");
+        geomBlockInput->addSingleInput("octree accelerate", false, "Whether to use an octree to speed up the transport. Defaults to yes.", {"yes", "no"});
+        geomBlockInput->addSingleInput("normals", false, "Whether to calculate the normals of the triangles or use the ones in the file. Defaults to calculate.", {"calculate", "stored"});
     }
 
     EGS_TRIANGLE_MESH_EXPORT string getExample() {

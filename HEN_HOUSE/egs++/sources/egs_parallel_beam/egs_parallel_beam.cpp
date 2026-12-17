@@ -125,6 +125,7 @@ extern "C" {
         setShapeInputs(shapePtr);
 
         srcBlockInput->addSingleInput("direction", true, "Direction of the beam, as a unit vector: 'ux uy uz'");
+        srcBlockInput->addSingleInput("shape name", false, "The name of a shape that is already defined, instead of a shape input block.");
     }
 
     EGS_PARALLEL_BEAM_EXPORT string getExample() {

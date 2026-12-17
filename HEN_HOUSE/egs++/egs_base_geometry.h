@@ -82,10 +82,22 @@ inline void setBaseGeometryInputs(bool includeMediaBlock = true) {
     geomBlockInput->addSingleInput("name", true, "The user-declared unique name of this geometry. This is the name you may refer to elsewhere in the input file");
     geomBlockInput->addSingleInput("set label", false, "A name for the label, followed by a list of local region numbers (found by viewing only this geometry). Then use the label name elsewhere in the input file to refer to those regions. E.g. 'set label = myLabel 0 1'");
 
+    shared_ptr<EGS_BlockInput> replicaBlock = geomBlockInput->addBlockInput("replica");
+    auto typePtr = replicaBlock->addSingleInput("type", true, "How to place the copies of this geometry.", {"line", "rotation"});
+    replicaBlock->addSingleInput("number of copies", true, "The number of copies.");
+    replicaBlock->addSingleInput("translation delta", false, "The x, y, z translation in cm from one copy to the next.")->addDependency(typePtr, "line");
+    replicaBlock->addSingleInput("first translation", false, "The x, y, z translation in cm that is added to all copies. Defaults to 0 0 0.")->addDependency(typePtr, "line");
+    replicaBlock->addSingleInput("rotation axis", false, "The x, y, z components of the axis to rotate around.")->addDependency(typePtr, "rotation");
+    replicaBlock->addSingleInput("rotation delta", false, "The rotation angle from one copy to the next.")->addDependency(typePtr, "rotation");
+    replicaBlock->addSingleInput("first rotation", false, "The rotation angle that is added to all copies. Defaults to 0.")->addDependency(typePtr, "rotation");
+
     if (includeMediaBlock) {
         shared_ptr<EGS_BlockInput> mediaBlock = geomBlockInput->addBlockInput("media input");
         mediaBlock->addSingleInput("media", true, "A list of media that are used in this geometry");
         mediaBlock->addSingleInput("set medium", false, "2, 3 or 4 integers defining the medium for a region or range of regions.\nFor 2: region #, medium index from the media list for this geometry (starts at 0). For 3: start region, stop region, medium index. For 4: Same as 3, plus a step size for the region range.\nNeglect this input for a homogeneous geometry of the first medium in the media list. Repeat this input to specify each medium.");
+        mediaBlock->addSingleInput("set relative density", false, "2 or 3 numbers defining the mass density of a region or range of regions relative to the density of the medium. For 2: region #, relative density. For 3: start region, stop region, relative density.");
+        mediaBlock->addSingleInput("set B scaling", false, "2 or 3 numbers defining a factor for the magnetic field in a region or range of regions. For 2: region #, factor. For 3: start region, stop region, factor.");
+        mediaBlock->addSingleInput("B scaling reference density", false, "The reference mass density in g/cm3 to scale the magnetic field with the mass density of each region.");
     }
 }
 

@@ -83,6 +83,7 @@ extern "C" {
         geomBlockInput->addSingleInput("my geometry", true, "The name of a previously defined geometry");
 
         addTransformationBlock(geomBlockInput);
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_GTRANSFORMED_EXPORT string getExample() {
