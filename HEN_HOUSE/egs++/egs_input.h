@@ -40,6 +40,7 @@
 
 #include <string>
 #include <vector>
+#include <memory>
 #include <iostream>
 using namespace std;
 
@@ -243,6 +244,16 @@ public:
       EGS_Input object.
      */
     EGS_Input *getInputItem(const string &key) const;
+
+    /*! \brief Get all the items of this composite property.
+
+      The items are returned in the order they are stored: the composite
+      properties first, then the elementary ones. The list is empty for an
+      elementary property. As with getInputItem(), the items remain in this
+      object. This makes it possible to go through an input without knowing
+      the names of its properties, e.g. to look for misspelled ones.
+     */
+    vector<shared_ptr<EGS_Input> > getInputItems() const;
 
     /*! \brief Add the input \a i to this property */
     void addInputItem(const EGS_Input &i);
