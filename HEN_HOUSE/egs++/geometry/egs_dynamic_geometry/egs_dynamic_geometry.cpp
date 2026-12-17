@@ -83,6 +83,7 @@ extern "C" {
 
         // Format: name, isRequired, description, vector string of allowed values
         geomBlockInput->addSingleInput("base geometry", true, "The name of a previously defined geometry");
+        geomBlockInput->addSingleInput("my geometry", false, "Older name of 'base geometry'.");
         shared_ptr<EGS_BlockInput> motionBlock = geomBlockInput->addBlockInput("motion", true);
         motionBlock->addSingleInput("control point", true, "Parameters to define motion: timeIndex xtrans ytrans ztrans xrot yrot zrot");
         geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");

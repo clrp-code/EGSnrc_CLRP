@@ -692,6 +692,11 @@ extern "C" {
         geomBlockInput->addSingleInput("BM medium", false, "The bone marrow medium name.");
         geomBlockInput->addSingleInput("micro matrix", false, "The binary micro matrix filename followed by organ indices (defined in the media data file).");
         geomBlockInput->addSingleInput("micro matrix folder", false, "The folder of the micro matrix files.");
+
+        // For a test of a single micro matrix
+        auto typePtr = geomBlockInput->addSingleInput("type", false, "Use micro_test for a geometry made of a single micro matrix, to test it. It needs the voxel sizes, micro data file, BSC thickness, TB medium and BM medium inputs, and does not use the phantom data and media data inputs.", {"micro_test"});
+        geomBlockInput->addSingleInput("voxel sizes", false, "Three numbers, the voxel sizes of the micro matrix in x, y and z, in cm.")->addDependency(typePtr, "micro_test");
+        geomBlockInput->addSingleInput("micro data file", false, "The binary micro matrix filename.")->addDependency(typePtr, "micro_test");
         geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 

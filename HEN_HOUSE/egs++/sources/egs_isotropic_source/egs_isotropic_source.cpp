@@ -208,11 +208,7 @@ extern "C" {
         srcBlockInput->getSingleInput("library")->setValues(vector<string>(1, typeStr));
 
         auto shapePtr = srcBlockInput->addBlockInput("shape");
-        /* Commented out because I don't think this input is used
-        Also at this point dependency of a block on an input hasn't been implemented
-        auto shapeNamePtr = srcBlockInput->addSingleInput("shape name", false, "...");
-        shapeNamePtr->addDependency(shapePtr, true);
-        shapePtr->addDependency(shapeNamePtr, true);*/
+        srcBlockInput->addSingleInput("shape name", false, "The name of a previously defined shape. Only used if there is no shape input block.");
 
         setShapeInputs(shapePtr);
 
