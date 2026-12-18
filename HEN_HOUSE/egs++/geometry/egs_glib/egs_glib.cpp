@@ -402,12 +402,14 @@ extern "C" {
             delete egs_geom_input;
         }
         else {
+            // paths may hold an environment variable, e.g. $EGS_HOME
             string egsphant_file;
             input->getInput("egsphant file", egsphant_file);
-
+            egsphant_file = egsExpandPath(egsphant_file);
 
             string density_file;
             bool missing_rho = input->getInput("density file", density_file) != 0;
+            density_file = egsExpandPath(density_file);
             map<string, EGS_Float> default_med_rho;
             if (missing_rho) {
                 egsWarning("\n\nEGS_Glib::EgsPhant input Missing 'density file' key. Default media densities will be used. \n\n");
@@ -425,6 +427,9 @@ extern "C" {
             }
 
             final = parse_egsphant(egsphant_file, default_med_rho);
+            if (!final) {
+                egsWarning("createGeometry(egs_glib): unable to read egsphant file '%s'\n", egsphant_file.c_str());
+            }
         }
 
         if (!final) {
