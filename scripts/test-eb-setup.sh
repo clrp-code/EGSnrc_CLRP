@@ -1218,6 +1218,53 @@ else
     ok '--non-interactive (not run: the expect command is not installed)'
 fi
 
+# 41) --jobs: the number of jobs reaches every make and configure; without it
+#     EGS_MAKE_JOBS counts, then all processors; a bad value stops the script
+tmp41=$(mktemp -d)
+make_fake_tree "$tmp41/t"
+mkdir -p "$tmp41/bin" "$tmp41/t/HEN_HOUSE/scripts" "$tmp41/t/HEN_HOUSE/log"
+# a make that writes down how it was called
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\nexec %s "$@"\n' "$tmp41" "$(command -v make)" > "$tmp41/bin/make"
+cat > "$tmp41/t/HEN_HOUSE/scripts/configure" <<'CONF'
+#!/bin/sh
+hh="$(cd "$(pwd)/$(dirname "$0")/.." && pwd)"
+echo "$EGS_MAKE_JOBS" > "$hh/log/jobs"
+printf 'my_machine = t\nHEN_HOUSE = %s/\n' "$hh" > "$hh/specs/t.conf"
+printf 'EGS_HOME: %s/egs_home/\n' "$(cd "$hh/.." && pwd)" > "$hh/log/configure-1.log"
+CONF
+chmod +x "$tmp41/bin/make" "$tmp41/t/HEN_HOUSE/scripts/configure"
+ncpu41=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+out41=$(cd "$tmp41/t" && {
+    export HOME="$tmp41/home" EB_MAX_REPO_ROOT_LEN=500 PATH="$tmp41/bin:$PATH"
+    unset EGS_MAKE_JOBS
+    # the -j of the last make call
+    last_j() { tail -n 1 "$tmp41/calls" | sed 's/ -C.*//'; }
+    ./eb-setup.sh sync --yes --jobs 3 >/dev/null 2>&1; echo "option:rc=$? $(last_j)"
+    EGS_MAKE_JOBS=2 ./eb-setup.sh sync --yes >/dev/null 2>&1; echo "variable:$(last_j)"
+    EGS_MAKE_JOBS=2 ./eb-setup.sh sync --yes --jobs 5 >/dev/null 2>&1; echo "both:$(last_j)"
+    ./eb-setup.sh sync --yes >/dev/null 2>&1; echo "default:$(last_j)"
+    for j in 0 abc 2.5; do
+        ./eb-setup.sh sync --yes --jobs $j >log-bad 2>&1; echo "bad:rc=$? $(grep -c 'must be a positive integer' log-bad)"
+    done
+    # commands that compile nothing do not look at it
+    for c in check env; do
+        EGS_MAKE_JOBS=0 ./eb-setup.sh $c >log-bad 2>&1 || true
+        echo "unused:$(grep -c 'must be a positive integer' log-bad)"
+    done
+    touch .eb-setup-unpacking
+    ./eb-setup.sh install --yes --jobs 4 --install-dir "$tmp41/t" >/dev/null 2>&1 </dev/null
+    echo "configure:$(cat HEN_HOUSE/log/jobs)"
+} 2>&1 || true)
+if echo "$out41" | grep -q '^option:rc=0 -j 3$' && echo "$out41" | grep -q '^variable:-j 2$' \
+    && echo "$out41" | grep -q '^both:-j 5$' && echo "$out41" | grep -q "^default:-j $ncpu41\$" \
+    && [[ "$(echo "$out41" | grep -c '^bad:rc=1 1$')" == 3 ]] \
+    && [[ "$(echo "$out41" | grep -c '^unused:0$')" == 2 ]] && echo "$out41" | grep -q '^configure:4$'; then
+    ok '--jobs reaches make and configure'
+else
+    bad "--jobs: $out41"
+fi
+rm -rf "$tmp41"
+
 echo "---"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))

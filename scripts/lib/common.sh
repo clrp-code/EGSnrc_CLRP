@@ -14,6 +14,8 @@ EB_YES=0
 DRY_RUN=0
 STRICT=0
 STASH=0
+# --jobs: empty means EGS_MAKE_JOBS, else all processors (see resolve_jobs)
+JOBS=""
 
 # Install tree chosen by this run (set by install before the tree is configured).
 EB_TARGET_ROOT=""
@@ -52,6 +54,25 @@ run() {
     fi
     "$@"
 }
+
+# Number of compile jobs for this run: --jobs, else EGS_MAKE_JOBS, else all
+# processors. Sets JOBS to a number and exports it as EGS_MAKE_JOBS, which is
+# how configure (configure_c++ and finalize_egs_foruser) gets it.
+resolve_jobs() {
+    local from="--jobs"
+    if [[ -z "$JOBS" ]]; then from="EGS_MAKE_JOBS"; JOBS="${EGS_MAKE_JOBS:-all}"; fi
+    if [[ "$JOBS" == all ]]; then
+        # nproc: Linux, Cygwin, MSYS2. sysctl: macOS, BSD.
+        JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+        [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || JOBS=1
+    fi
+    [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] \
+        || die "$from must be a positive integer or 'all', not '$JOBS'"
+    export EGS_MAKE_JOBS="$JOBS"
+}
+
+# make with the number of jobs of this run.
+run_make() { run make -j "$JOBS" "$@"; }
 
 # Top of the tree this script lives in (this file is scripts/lib/common.sh).
 eb_setup_root() {
@@ -106,6 +127,7 @@ parse_args() {
             --install-dir)    _opt_value "$@"; INSTALL_DIR="$2"; shift 2 ;;
             --egs-home)       _opt_value "$@"; EGS_HOME_OVERRIDE="$2"; shift 2 ;;
             --git)            INSTALL_GIT=1; shift ;;
+            --jobs)           _opt_value "$@"; JOBS="$2"; shift 2 ;;
             --non-interactive) NON_INTERACTIVE=1; shift ;;
             --yes)            EB_YES=1; shift ;;
             --dry-run)        DRY_RUN=1; shift ;;
@@ -152,6 +174,9 @@ Options (global):
   --non-interactive    install: answer configure's questions with its defaults
                        and overwrite an existing configuration (needs the
                        expect command)
+  --jobs N             Compile up to N files at the same time ("all": one per
+                       processor, the default; 1: one at a time). Give a number on
+                       a shared computer or one with little memory
   --yes                Do not ask before sync overwrites files in EGS_HOME/egs_brachy
   --dry-run            Print planned commands without changing anything
   --strict             Also stop a git update when the checkout has untracked files

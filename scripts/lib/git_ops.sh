@@ -320,7 +320,7 @@ cmd_update() {
     # build with this tree's config, whatever the calling shell has set
     export_egs_env
     log "rebuilding egs++..."
-    run make -C "$HEN_HOUSE/egs++"
+    run_make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse
     if (( DRY_RUN )); then
         log "dry-run complete (skipped make)"
@@ -328,7 +328,7 @@ cmd_update() {
     fi
     ensure_egs_home_bin
     log "compiling egs_brachy..."
-    run make -C "$(eb_dest_path)"
+    run_make -C "$(eb_dest_path)"
     clear_install_marker
     log "update complete"
     note_rebuild_other_codes

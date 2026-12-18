@@ -437,11 +437,11 @@ cmd_update_from_tarball() {
     # build with this tree's config, whatever the calling shell has set
     export_egs_env
     log "rebuilding egs++..."
-    run make -C "$HEN_HOUSE/egs++"
+    run_make -C "$HEN_HOUSE/egs++"
     sync_egs_brachy_from_henhouse
     ensure_egs_home_bin
     log "compiling egs_brachy..."
-    run make -C "$(eb_dest_path)"
+    run_make -C "$(eb_dest_path)"
     rm -f "$(_update_incomplete_marker)"
     rmdir "$(dirname "$(_update_incomplete_marker)")" 2>/dev/null || true
     tarball_prune_downloads
