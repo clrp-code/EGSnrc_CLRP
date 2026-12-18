@@ -278,6 +278,7 @@ The run control input block specifies generic parameters about the simulation. I
     max cpu hours allowed       = [optional] max. CPU time allowed
     calculation                 = [optional] first or resume or combine or analyze
     geometry error limit        = [optional] number of geometry errors allowed before crashing
+    store geometry steps        = [optional] no (default) or yes: print the last geometry steps with each geometry error
 :stop run control:
 \endverbatim
 
@@ -298,7 +299,12 @@ for the cavity dose. Note, however, that after <b>\c ncase</b> histories
 the simulation does not continue \em until this uncertainty is obtained.
 With the <b><code>max cpu hours allowed</code></b> input one can limit the
 simulation time
-to some maximum time in hours. With the <b>\c calculation</b> input
+to some maximum time in hours. The simulation stops when there are more
+geometry errors than the <b><code>geometry error limit</code></b> (default is 0).
+With <b><code>store geometry steps = yes</code></b> the last geometry steps are
+printed with each geometry error, which helps to find its cause. They are not
+stored by default, because storing every step slows down the simulation.
+With the <b>\c calculation</b> input
 one determines the type of simulation:
  - <b> \c first</b> means a fresh simulation (the default)
  - with <b> \c resume</b> one can resume a previously interrupted simulation

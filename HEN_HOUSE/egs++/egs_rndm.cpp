@@ -208,9 +208,16 @@ private:
 
     void setState(int ixx, int jxx);
 
+    /*! \brief Put the next n raw 24-bit numbers of the sequence in r.
+
+     Gives the same numbers as generating them one at a time, faster: see
+     the comments in the implementation. */
+    void nextRaw(int n, int *r);
+
     int        ix, jx, c;
     int        u[97];
     static     int cd, cm;
+    static     int cd8; //!< 8*cd modulo cm: 8 steps of the carry at once
     static EGS_Float  twom24;
     int        iseed1, iseed2;
 
@@ -284,6 +291,7 @@ bool EGS_Ranmar::setPrivateState(istream &data) {
 EGS_Float EGS_Ranmar::twom24 = 1./16777216.;
 int EGS_Ranmar::cd = 7654321;
 int EGS_Ranmar::cm = 16777213;
+int EGS_Ranmar::cd8 = (int)((8LL*7654321) % 16777213);
 
 void EGS_Ranmar::describeRNG() const {
     egsInformation("Random number generator:\n"
@@ -335,71 +343,105 @@ void EGS_Ranmar::setState(int ixx, int jxx) {
     jx = 32;
 }
 
-void EGS_Ranmar::fillArray(int n, EGS_Float *array) {
-    for (int ii=0; ii<n; ii++) {
-        register int r = u[ix] - u[jx--];
-#ifdef MSVC
-        if (r > 16777219) {
-            egsWarning("r = %d\n",r);
+/* The generator of Marsaglia and Zaman. Each number is
+ *   u(i) = u(i-97) - u(i-33)  (modulo 2^24), kept in the circular table u,
+ * then shifted by a carry c that goes down by cd (modulo cm) at every number.
+ * Generated one at a time, every number waits for the one before it. Two
+ * facts let nextRaw() do the same work in a way the compiler can vectorise:
+ *
+ * - A number only reads table entries made 33 or more numbers before it. In
+ *   a block of up to 33 numbers in which neither ix nor jx wraps, all the
+ *   differences can be computed first and written back to u afterwards.
+ * - The carry does not depend on u. Eight steps of it are one step of 8*cd
+ *   (modulo cm), so it is run as 8 interleaved sequences.
+ *
+ * The numbers are the same as generated one at a time, as is the state
+ * (u, ix, jx, c) after every call. */
+void EGS_Ranmar::nextRaw(int n, int *r) {
+    int k = 0;
+    while (k < n) {
+        int len = n - k;
+        if (len > 33) {
+            len = 33;
         }
-#endif
-        if (r < 0) {
-            r += 16777216;
+        if (len > ix + 1) {
+            len = ix + 1;
         }
-        u[ix--] = r;
+        if (len > jx + 1) {
+            len = jx + 1;
+        }
+        const int *ui = u + ix, *uj = u + jx;
+        int *rk = r + k;
+        for (int m = 0; m < len; m++) {
+            int d = ui[-m] - uj[-m];
+            rk[m] = d < 0 ? d + 16777216 : d;
+        }
+        int *uw = u + ix;
+        for (int m = 0; m < len; m++) {
+            uw[-m] = rk[m];
+        }
+        ix -= len;
+        jx -= len;
         if (ix < 0) {
             ix = 96;
         }
         if (jx < 0) {
             jx = 96;
         }
+        k += len;
+    }
+
+    k = 0;
+    if (n >= 8) {
+        int c8[8];
+        int cc = c;
+        for (int l = 0; l < 8; l++) {
+            cc -= cd;
+            if (cc < 0) {
+                cc += cm;
+            }
+            c8[l] = cc;
+        }
+        for (; k + 8 <= n; k += 8) {
+            for (int l = 0; l < 8; l++) {
+                int d = r[k+l] - c8[l];
+                r[k+l] = d < 0 ? d + 16777216 : d;
+                int e = c8[l] - cd8;
+                c8[l] = e < 0 ? e + cm : e;
+            }
+        }
+        // the carry used for the last number done
+        c = c8[7] + cd8;
+        if (c >= cm) {
+            c -= cm;
+        }
+    }
+    for (; k < n; k++) {
         c -= cd;
         if (c < 0) {
-            c+=cm;
+            c += cm;
         }
-        r -= c;
-        if (r < 0) {
-            r+=16777216;
+        int d = r[k] - c;
+        r[k] = d < 0 ? d + 16777216 : d;
+    }
+}
+
+void EGS_Ranmar::fillArray(int n, EGS_Float *array) {
+    int r[128];
+    for (int i0 = 0; i0 < n; i0 += 128) {
+        int m = n - i0 < 128 ? n - i0 : 128;
+        nextRaw(m, r);
+        for (int k = 0; k < m; k++) {
+            array[i0+k] = twom24*r[k];
         }
-#ifdef MSVC
-        if (r > 16777219) {
-            egsWarning("r = %d\n",r);
-        }
-#endif
-        array[ii] = twom24*r;
     }
     if (high_res) {
-        for (int ii=0; ii<n; ii++) {
-            register int r = u[ix] - u[jx--];
-#ifdef MSVC
-            if (r > 16777219) {
-                egsWarning("r = %d\n",r);
+        for (int i0 = 0; i0 < n; i0 += 128) {
+            int m = n - i0 < 128 ? n - i0 : 128;
+            nextRaw(m, r);
+            for (int k = 0; k < m; k++) {
+                array[i0+k] += twom24*twom24*r[k];
             }
-#endif
-            if (r < 0) {
-                r += 16777216;
-            }
-            u[ix--] = r;
-            if (ix < 0) {
-                ix = 96;
-            }
-            if (jx < 0) {
-                jx = 96;
-            }
-            c -= cd;
-            if (c < 0) {
-                c+=cm;
-            }
-            r -= c;
-            if (r < 0) {
-                r+=16777216;
-            }
-#ifdef MSVC
-            if (r > 16777219) {
-                egsWarning("r = %d\n",r);
-            }
-#endif
-            array[ii] += twom24*twom24*r;
         }
     }
     count += n;

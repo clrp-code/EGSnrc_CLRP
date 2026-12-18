@@ -108,6 +108,13 @@ EGS_RunControl::EGS_RunControl(EGS_Application *a) : geomErrorCount(0),
         geomErrorMax = 0;
     }
 
+    /* The last geometry steps are stored only when asked for: a step is
+     * stored at every call of howfar */
+    vector<string> store_steps;
+    store_steps.push_back("no");
+    store_steps.push_back("yes");
+    app->setStoreGeometrySteps(input->getInput("store geometry steps", store_steps, 0) == 1);
+
     vector<string> ctype;
     ctype.push_back("first");
     ctype.push_back("resume");

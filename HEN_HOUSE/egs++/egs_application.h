@@ -61,10 +61,63 @@ class EGS_Input;
 class EGS_BaseSource;
 class EGS_RandomGenerator;
 class EGS_RunControl;
-class EGS_GeometryHistory;
 class EGS_AusgabObject;
 class EGS_Interpolator;
 //template <class T> class EGS_SimpleContainer;
+
+/*! \brief The last geometry steps, printed when there is a geometry error.
+
+  A step is stored at every call of EGS_Application::howfar(), so the class is
+  defined here, where the compiler can inline EGS_Application::storeGeometryStep().
+*/
+class EGS_GeometryHistory {
+public:
+    struct Step {
+        EGS_Vector x, u;
+        EGS_Float  twant, t;
+        int        ireg, inew;
+        Step() {};
+        Step(int Ireg, int Inew, const EGS_Vector &X, const EGS_Vector &U,
+             EGS_Float Twant, EGS_Float T) : x(X), u(U), twant(Twant), t(T),
+            ireg(Ireg), inew(Inew) {};
+        void show() const {
+            egsWarning("old region=%d, position=(%g,%g,%g), "
+                       "direction=(%g,%g,%g) intended step=%g, new region=%d, "
+                       "step=%g\n",ireg,x.x,x.y,x.z,u.x,u.y,u.z,twant,inew,t);
+        };
+    };
+
+    EGS_GeometryHistory(int N=2) : steps(new Step [N]), nsize(N), ns(0),
+        wrap(false) {};
+    ~EGS_GeometryHistory() {
+        delete [] steps;
+    };
+    void  addStep(int ireg, int inew, const EGS_Vector &x,
+                  const EGS_Vector &u, EGS_Float twant, EGS_Float t) {
+        steps[ns++] = Step(ireg,inew,x,u,twant,t);
+        if (ns >= nsize) {
+            ns = 0;
+            wrap = true;
+        }
+    };
+    void reportHistory() const {
+        int nhave = wrap ? nsize : ns;
+        egsWarning("\n************** Last %d geometry steps:\n",nhave);
+        if (wrap) {
+            for (int j=ns; j<nsize; j++) {
+                steps[j].show();
+            }
+        }
+        for (int j=0; j<ns; j++) {
+            steps[j].show();
+        }
+    };
+
+    Step  *steps;
+    int   nsize;
+    int   ns;
+    bool  wrap;
+};
 
 inline void addmcBlock(shared_ptr<EGS_InputStruct> blockPtr) {
     shared_ptr<EGS_BlockInput> mcBlock = blockPtr->addBlockInput("MC transport parameter");
@@ -748,7 +801,9 @@ public:
         geometry->resetErrorFlag();
         EGS_Float twant = t;
         int inew = geometry->howfar(ireg,x,u,t,newmed);
-        storeGeometryStep(ireg,inew,x,u,twant,t);
+        if (store_geometry_steps) {
+            storeGeometryStep(ireg,inew,x,u,twant,t);
+        }
         if (geometry->getLastError()) {
             reportGeometryError();
         }
@@ -845,7 +900,17 @@ public:
       registered with the application and then proceeds to call ausgab().
 
     */
-    int userScoring(int iarg, int ir=-1);
+    int userScoring(int iarg, int ir=-1) {
+        /* called at every step: without ausgab objects for this call, go
+         * straight to ausgab */
+        if (!a_objects || !a_objects[iarg].size()) {
+            return ir > -1 ? 0 : ausgab(iarg);
+        }
+        return userScoringWithObjects(iarg, ir);
+    };
+
+    /*! \brief userScoring() for a call that has ausgab objects */
+    int userScoringWithObjects(int iarg, int ir);
 
     /*! \brief User scoring function.
 
@@ -926,6 +991,13 @@ public:
      \sa activeApplication().
     */
     static void setActiveApplication(EGS_Application *);
+
+    /*! \brief Turn on or off the storing of the last geometry steps, which
+     are printed with a geometry error (input key "store geometry steps" of
+     the run control input). Off by default. */
+    void setStoreGeometrySteps(bool on_or_off) {
+        store_geometry_steps = on_or_off;
+    };
 
     /*! \brief Returns the number of random numbers used.
 
@@ -1178,7 +1250,9 @@ protected:
     virtual void finishRun() { };
 
     void storeGeometryStep(int ireg, int inew, const EGS_Vector &x,
-                           const EGS_Vector &u, EGS_Float twant, EGS_Float t);
+                           const EGS_Vector &u, EGS_Float twant, EGS_Float t) {
+        ghistory->addStep(ireg,inew,x,u,twant,t);
+    };
 
     void reportGeometryError();
 
@@ -1242,6 +1316,7 @@ protected:
     EGS_SimpleContainer<EGS_AusgabObject *> *a_objects;
 
     EGS_GeometryHistory *ghistory;
+    bool store_geometry_steps; //!< store the last geometry steps for error reports
 
 private:
 
