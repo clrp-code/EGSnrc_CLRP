@@ -839,6 +839,7 @@ extern "C" {
         auto blockPtr = ausBlockInput->addBlockInput("output dose file");
         blockPtr->addSingleInput("geometry name", true, "The name of a predefined EGS_XYZGeometry");
         blockPtr->addSingleInput("file type", true, "The type of file", {"3ddose"});
+        ausBlockInput->addSingleInput("normalization", false, "A factor that the results are multiplied by. Defaults to 1.");
     }
 
     EGS_DOSE_SCORING_EXPORT string getExample() {

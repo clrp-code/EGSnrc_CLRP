@@ -305,6 +305,10 @@ extern "C" {
         // EGS_ParallelCones
         auto apexPtr = geomBlockInput->addSingleInput("apex distances", false, "A list of distances from the first apex.");
         apexPtr->addDependency(typePtr, "EGS_ParallelCones");
+        geomBlockInput->addSingleInput("opening angle in radian", false, "The opening angle of a simple cone in radians, instead of 'opening angle'.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
+        geomBlockInput->addSingleInput("set B scaling", false, "2 or 3 numbers defining a factor for the magnetic field in a region or range of regions. For 2: region #, factor. For 3: start region, stop region, factor.");
+        geomBlockInput->addSingleInput("B scaling reference density", false, "The reference mass density in g/cm3 to scale the magnetic field with the mass density of each region.");
     }
 
     EGS_CONES_EXPORT string getExample() {

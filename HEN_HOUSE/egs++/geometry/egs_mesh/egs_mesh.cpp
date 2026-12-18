@@ -1578,6 +1578,7 @@ extern "C" {
         // Format: name, isRequired, description, vector string of allowed values
         geomBlockInput->addSingleInput("file", true, "The full filepath to the .msh, .node or .ele file, including the extension.");
         geomBlockInput->addSingleInput("scale", false, "Apply a multiplicative scaling factor to positions. E.g. if your model is in mm, scale to cm using scale=0.1.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_MESH_EXPORT string getExample() {

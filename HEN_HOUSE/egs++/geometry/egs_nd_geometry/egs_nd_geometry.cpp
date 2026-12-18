@@ -1375,6 +1375,17 @@ extern "C" {
         reyPtr->addDependency(typePtr, "EGS_XYZRepeater");
         auto rezPtr = geomBlockInput->addSingleInput("repeat z", true, "zmin zmax Nz");
         rezPtr->addDependency(typePtr, "EGS_XYZRepeater");
+        geomBlockInput->addSingleInput("voxelize geometry", false, "The name of a geometry to turn into voxels: the medium of each voxel is the medium at its centre.");
+        geomBlockInput->addSingleInput("delete geometry", false, "Whether to delete the geometry named in 'voxelize geometry' afterwards. Defaults to no.", {"yes", "no"});
+        geomBlockInput->addSingleInput("interfile header", false, "The header of an interfile file to take the voxels from.");
+        geomBlockInput->addSingleInput("use egsphant densities", false, "Whether to use the densities of the egsphant file. Defaults to yes.", {"yes", "no"});
+        geomBlockInput->addSingleInput("set x label", false, "A name for the label, followed by a list of slabs along x.");
+        geomBlockInput->addSingleInput("set y label", false, "A name for the label, followed by a list of slabs along y.");
+        geomBlockInput->addSingleInput("set z label", false, "A name for the label, followed by a list of slabs along z.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
+        addTransformationBlock(geomBlockInput);
+        geomBlockInput->addSingleInput("set B scaling", false, "2 or 3 numbers defining a factor for the magnetic field in a region or range of regions. For 2: region #, factor. For 3: start region, stop region, factor.");
+        geomBlockInput->addSingleInput("B scaling reference density", false, "The reference mass density in g/cm3 to scale the magnetic field with the mass density of each region.");
     }
 
     EGS_NDG_EXPORT string getExample() {

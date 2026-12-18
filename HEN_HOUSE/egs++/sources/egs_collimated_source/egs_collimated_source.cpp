@@ -139,6 +139,8 @@ extern "C" {
         setShapeInputs(target_shapePtr);
 
         srcBlockInput->addSingleInput("distance", false, "The source-target minimum distance, used for weighting the final result. This input does not impact the physical positioning of the source in any way. See the documentation for details.");
+        srcBlockInput->addSingleInput("source shape name", false, "The name of a shape that is already defined, instead of a source shape input block.");
+        srcBlockInput->addSingleInput("target shape name", false, "The name of a shape that is already defined, instead of a target shape input block.");
     }
 
     EGS_COLLIMATED_SOURCE_EXPORT string getExample() {

@@ -376,6 +376,10 @@ extern "C" {
         srcBlockInput->addSingleInput("cutout", false, "Discard particles outside of a rectanglular field: 'x1 y1 x2 y2'");
         srcBlockInput->addSingleInput("particle type", false, "The type of particle to keep from the BEAMnrc simulation. Other types are discarded.", {"all", "electrons", "photons", "positrons", "charged"});
         srcBlockInput->addSingleInput("weight window", false, "A weight window, outside of which particles are discarded: 'wtmin wtmax'. This allows you to discard high weight particles.");
+        srcBlockInput->addSingleInput("egs_home", false, "The EGS_HOME directory of the BEAMnrc user code. Defaults to the environment variable.");
+        srcBlockInput->addSingleInput("hen_house", false, "The HEN_HOUSE directory of the BEAMnrc user code. Defaults to the environment variable.");
+        srcBlockInput->addSingleInput("reuse photons", false, "The number of times each photon is used.");
+        srcBlockInput->addSingleInput("reuse electrons", false, "The number of times each electron or positron is used.");
     }
 
     EGS_BEAM_SOURCE_EXPORT string getExample() {

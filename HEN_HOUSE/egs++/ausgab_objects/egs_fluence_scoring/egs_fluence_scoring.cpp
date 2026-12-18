@@ -1843,6 +1843,9 @@ extern "C" {
         auto specPtr = ausBlockInput->addSingleInput("score spectrum", false, "Whether to score a spectrum. If so, add an 'energy grid' input block. Defaults to no.", {"no", "yes"});
         ausBlockInput->addSingleInput("verbose", false, "Print extra information about the fluence scoring. Defaults to no.", {"no", "yes"});
         ausBlockInput->addSingleInput("normalization", false, "Perform a multiplicative normalization to the results. Defaults to 1.");
+        ausBlockInput->addSingleInput("source regions", false, "A list of regions in which particles that interact are still classified as primaries.");
+        ausBlockInput->addSingleInput("start source region", false, "For a series of source region ranges, list the 'starting region' for each range here (inclusive).");
+        ausBlockInput->addSingleInput("stop source region", false, "For a series of source region ranges, list the 'ending region' for each range here (inclusive).");
 
         auto blockPtr = ausBlockInput->addBlockInput("energy grid");
         blockPtr->addDependency(specPtr, "yes");
@@ -1872,6 +1875,7 @@ extern "C" {
         auto circlePtr = blockPtr->addSingleInput("scoring circle", false, "The center point and radius of the circle: x y z R");
         auto circleNormPtr = blockPtr->addSingleInput("scoring plane normal", false, "The unit vector for the normal of the scoring circle: ux uy uz");
         auto rectPtr = blockPtr->addSingleInput("scoring rectangle", false, "The x and y ranges for the rectangle edges, initially defined in the x-y plane. Use a transformation input block to rotate. Format is: xmin xmax ymin ymax");
+        blockPtr->addSingleInput("resolution", false, "The number of pixels of the scoring rectangle: 1 number for both directions or 2 numbers. Defaults to 1 (the whole field).");
 
         regionPtr->addDependency(startPtr, "", true);
         regionPtr->addDependency(stopPtr, "", true);

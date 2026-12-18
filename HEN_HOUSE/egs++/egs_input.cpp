@@ -259,6 +259,19 @@ EGS_Input *EGS_Input::getInputItem(const string &key) const {
     return result;
 }
 
+vector<shared_ptr<EGS_Input> > EGS_Input::getInputItems() const {
+    vector<shared_ptr<EGS_Input> > items;
+    if (p) {
+        for (size_t j=0; j<p->children.size(); j++) {
+            p->children[j]->nref++;
+            shared_ptr<EGS_Input> item = make_shared<EGS_Input>();
+            item->p = p->children[j];
+            items.push_back(item);
+        }
+    }
+    return items;
+}
+
 void EGS_Input::addInputItem(const EGS_Input &input) {
     if (!input.p) {
         return;

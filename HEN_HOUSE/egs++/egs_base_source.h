@@ -101,6 +101,7 @@ static inline void setBaseSourceInputs(bool isSimpleSource = true, bool includeS
         auto specFilePtr = specBlock->addSingleInput("spectrum file", false, "The full file path to the spectrum file. See documentation for the format of the file.");
         specFilePtr->addDependency(typePtr, "tabulated spectrum");
         auto modePtr = specBlock->addSingleInput("spectrum mode", false, "The mode number that denotes how to create the spectrum. Use 0 for histogram counts/bin, 1 for counts/MeV, 2 for a line spectrum and 3 for an interpolated spectrum.");
+        specBlock->addSingleInput("spectrum type", false, "Older name of 'spectrum mode'.")->addDependency(typePtr, "tabulated spectrum");
         modePtr->addDependency(typePtr, "tabulated spectrum");
         auto energiesPtr = specBlock->addSingleInput("energies", false, "A list of energies for the spectrum, in MeV. When applicable, this is the upper edge of the bin.");
         energiesPtr->addDependency(typePtr, "tabulated spectrum");
@@ -112,6 +113,8 @@ static inline void setBaseSourceInputs(bool isSimpleSource = true, bool includeS
 
         // Radionuclide
         specBlock->addSingleInput("nuclide", true, "The name of the nuclide to model, e.g. Co-60 or Tc-99m. If the 'ensdf file' input is not specified, then the ENSDF file will be searched for as $HEN_HOUSE/spectra/lnhb/ensdf/nuclide.txt, where nuclide is the text you input. Note that a radionuclide spectrum is ONLY compatible with a radionuclide source.")->addDependency(typePtr, "radionuclide");
+        specBlock->addSingleInput("isotope", false, "Older name of 'nuclide'.")->addDependency(typePtr, "radionuclide");
+        specBlock->addSingleInput("radionuclide", false, "Another name of 'nuclide'.")->addDependency(typePtr, "radionuclide");
         specBlock->addSingleInput("ensdf file", false, "The full path to the ENSDF file to use.")->addDependency(typePtr, "radionuclide");
         specBlock->addSingleInput("relative activity", false, "If multiple radionuclide spectra are specified for a single radionuclide source, this is the relative weight of this spectrum. Defaults to 1.")->addDependency(typePtr, "radionuclide");
         specBlock->addSingleInput("atomic relaxations", false, "The model to use for atomic relaxations resulting from radionuclide decay. Defaults to EADL.", {"eadl", "ensdf", "off"})->addDependency(typePtr, "radionuclide");

@@ -234,6 +234,7 @@ extern "C" {
         blockPtr->addSingleInput("box min", true, "(x, y, z)");
         blockPtr->addSingleInput("box max", true, "(x, y, z)");
         blockPtr->addSingleInput("resolution", true, "A specified resolution (x, y, z)");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_OCTREE_EXPORT shared_ptr<EGS_BlockInput> getInputs() {

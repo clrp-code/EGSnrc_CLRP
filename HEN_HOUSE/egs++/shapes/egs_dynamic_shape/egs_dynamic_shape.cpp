@@ -55,6 +55,7 @@ extern "C" {
 
         shared_ptr<EGS_BlockInput> motionBlock = shapeBlockInput->addBlockInput("motion", true);
         motionBlock->addSingleInput("control point", true, "Parameters to define motion: timeIndex xtrans ytrans ztrans xrot yrot zrot");
+        shapeBlockInput->addSingleInput("shape name", false, "The name of a shape that is already defined, instead of a shape input block.");
     }
 
     EGS_DYNAMIC_SHAPE_EXPORT string getExample() {

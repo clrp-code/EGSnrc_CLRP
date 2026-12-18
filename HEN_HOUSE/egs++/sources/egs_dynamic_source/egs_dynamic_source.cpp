@@ -223,6 +223,7 @@ extern "C" {
 
         auto motionPtr = srcBlockInput->addBlockInput("motion");
         motionPtr->addSingleInput("control point", false, "xiso(1) yiso(1) ziso(1) dsource(1) theta(1) phi(1) phicol(1) mu(1)");
+        srcBlockInput->addSingleInput("source name", false, "Older name of 'base source'.");
     }
 
     EGS_DYNAMIC_SOURCE_EXPORT string getExample() {

@@ -72,6 +72,7 @@ extern "C" {
 
         auto shapePtr = shapeBlockInput->addBlockInput("shape");
         setShapeInputs(shapePtr);
+        shapeBlockInput->addSingleInput("shape names", false, "The names of shapes that are already defined, instead of shape input blocks.");
     }
 
     EGS_SHAPE_COLLECTION_EXPORT string getExample() {

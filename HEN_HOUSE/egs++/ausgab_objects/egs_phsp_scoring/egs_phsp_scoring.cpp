@@ -565,6 +565,7 @@ extern "C" {
         fromPtr->addDependency(scorePtr, "", true);
         toPtr->addDependency(spacePtr, "", true);
         toPtr->addDependency(scorePtr, "", true);
+        ausBlockInput->addSingleInput("score mu", false, "Older name of 'score time index'.");
     }
 
     EGS_PHSP_SCORING_EXPORT string getExample() {

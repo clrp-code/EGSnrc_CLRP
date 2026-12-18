@@ -146,6 +146,11 @@ inline void addmcBlock(shared_ptr<EGS_InputStruct> blockPtr) {
     mcBlock->addSingleInput("Compton cross sections", false, "User-supplied, Defaults to comp-xsections");
     mcBlock->addSingleInput("Photonuclear attenuation", false, "Defaults to Off", {"On", "Off"});
     mcBlock->addSingleInput("Photonuclear cross sections", false, "Defaults to default, or is user-supplied", {"default"});
+    mcBlock->addSingleInput("Electric Field", false, "The components of the electric field in V/cm: Ex, Ey, Ez.");
+    mcBlock->addSingleInput("Magnetic Field", false, "The components of the magnetic field in T: Bx, By, Bz.");
+    mcBlock->addSingleInput("EM ESTEPE", false, "The maximum fractional change per step of the direction or energy of a charged particle due to the electromagnetic field.");
+    mcBlock->addSingleInput("ff media names", false, "The media that use custom form factors for Rayleigh scattering, in the order of 'ff file names'.");
+    mcBlock->addSingleInput("ff file names", false, "The files of the custom form factors for Rayleigh scattering, in the order of 'ff media names'.");
 }
 
 inline void addMediaDefBlock(shared_ptr<EGS_InputStruct> blockPtr) {
@@ -167,6 +172,11 @@ inline void addMediaDefBlock(shared_ptr<EGS_InputStruct> blockPtr) {
     mediumBlock->addSingleInput("bremsstrahlung correction", false, "Corrections to apply to calculated bremsstrahlung cross-sections. Defaults to KM", {"KM", "NRC", "None"});
     mediumBlock->addSingleInput("gas pressure", false, "The pressure in atm of this medium, assuming it is a gas. This is only applied if a density correction file is not used. To apply a gas pressure in that case, generate a new density correction file with the appropriately scaled density.");
     mediumBlock->addSingleInput("e- stopping power output file", false, "An output filename to write electron stopping powers to.");
+    mediumBlock->addSingleInput("mixture compounds", false, "A list of compounds that make up the medium, separated by commas, instead of 'elements'. Their proportions are given by 'mass fractions'.");
+    mediumBlock->addSingleInput("bulk density", false, "The density used for the transport in g/cm^3, instead of 'rho', when the density used for the density effect correction is different.");
+    mediumBlock->addSingleInput("local density", false, "The density used for the density effect correction in g/cm^3. Requires 'bulk density', which is also its default.");
+    mediumBlock->addSingleInput("ivalue", false, "The mean excitation energy of the medium in MeV.");
+    mediumBlock->addSingleInput("output density file", false, "An output filename to write the density correction file to.");
 
     atomsPtr->addDependency(fractionsPtr, "", true);
     fractionsPtr->addDependency(atomsPtr, "", true);

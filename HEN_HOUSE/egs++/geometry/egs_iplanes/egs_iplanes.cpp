@@ -297,6 +297,8 @@ extern "C" {
         // Only one of these two inputs can be included
         firstangleRadPtr->addDependency(firstanglePtr, "", true);
         firstanglePtr->addDependency(firstangleRadPtr, "", true);
+        geomBlockInput->addSingleInput("set repeater label", false, "A name for the label, followed by a list of the copies of a radial repeater that it refers to.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_IPLANES_EXPORT string getExample() {

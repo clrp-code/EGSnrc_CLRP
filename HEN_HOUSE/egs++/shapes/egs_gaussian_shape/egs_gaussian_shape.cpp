@@ -51,6 +51,7 @@ extern "C" {
 
         auto shapePtr = shapeBlockInput->addBlockInput("shape");
         setShapeInputs(shapePtr);
+        shapeBlockInput->addSingleInput("shape name", false, "The name of a shape that is already defined, instead of a shape input block.");
     }
 
     EGS_GAUSSIAN_SHAPE_EXPORT string getExample() {

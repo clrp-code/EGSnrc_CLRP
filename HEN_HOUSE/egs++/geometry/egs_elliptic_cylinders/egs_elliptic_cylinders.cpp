@@ -67,6 +67,7 @@ extern "C" {
         xaxPtr->addDependency(typePtr, "EGS_EllipticCylinders");
         auto yaxPtr = geomBlockInput->addSingleInput("y-axis", true, "The y-axis of the cylinder (x, y, z)");
         yaxPtr->addDependency(typePtr, "EGS_EllipticCylinders");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_ELLIPTIC_CYLINDERS_EXPORT shared_ptr<EGS_BlockInput> getInputs() {

@@ -60,6 +60,8 @@ extern "C" {
         // EGS_Conez
         auto inpPtr = geomBlockInput->addSingleInput("axis", true, "The unit vector defining the length along the conez");
         inpPtr->addDependency(typePtr, "EGS_conez");
+        geomBlockInput->addSingleInput("opening angles in radian", false, "The opening angles in radians, instead of 'opening angles'.");
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_CONEZ_EXPORT shared_ptr<EGS_BlockInput> getInputs() {

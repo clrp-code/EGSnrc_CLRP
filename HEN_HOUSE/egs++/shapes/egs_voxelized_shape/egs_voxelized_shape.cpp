@@ -380,6 +380,7 @@ extern "C" {
         shapeBlockInput->getSingleInput("library")->setValues({"egs_voxelized_shape"});
 
         shapeBlockInput->addSingleInput("file name", true, "The filename for a binary file that contains sampling probabilities for an XYZ voxel grid. See the documentation for file format details.");
+        shapeBlockInput->addSingleInput("file format", false, "The format of the file. Defaults to 0 (binary).");
     }
 
     EGS_VOXELIZED_SHAPE_EXPORT string getExample() {

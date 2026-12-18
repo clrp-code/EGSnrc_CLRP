@@ -1026,7 +1026,13 @@ extern "C" {
         setShapeInputs(shapePtr);
         shapePtr->addSingleInput("shape volume", false, "The volume of the bounding shape, in cm^3. If given, it is used instead of the volume calculated from the shape inputs; it is needed for shapes other than a box, a cylinder, a sphere or a spherical shell.");
 
-        addRngDefinitionBlock(regionPtr);
+        // not addRngDefinitionBlock: region discovery can also use a Sobol sequence, and needs no seeds
+        auto rngPtr = regionPtr->addBlockInput("rng definition");
+        auto rngTypePtr = rngPtr->addSingleInput("type", false, "The random number generator used to sample points. Defaults to ranmar. Without an rng definition block, a Sobol sequence is used for a box shape and ranmar for other shapes. A Sobol sequence can only be used for a box shape.", {"sobol", "ranmar"});
+        rngPtr->addSingleInput("initial seed", false, "The initial seed of the Sobol sequence.")->addDependency(rngTypePtr, "sobol");
+        rngPtr->addSingleInput("dimension", false, "The number of dimensions of the Sobol sequence, from 0 to 3. Defaults to 3.")->addDependency(rngTypePtr, "sobol");
+        rngPtr->addSingleInput("initial seeds", false, "The two initial seeds of the ranmar generator.")->addDependency(rngTypePtr, "ranmar");
+        rngPtr->addSingleInput("high resolution", false, "Whether the ranmar generator uses high resolution. Defaults to no.", {"No", "Yes"})->addDependency(rngTypePtr, "ranmar");
     }
 
     EGS_AENVELOPE_EXPORT shared_ptr<EGS_BlockInput> getInputs() {

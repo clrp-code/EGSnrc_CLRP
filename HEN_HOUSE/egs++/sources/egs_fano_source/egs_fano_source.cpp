@@ -160,6 +160,11 @@ extern "C" {
 
         srcBlockInput->addSingleInput("geometry", true, "The name of a predefined geometry");
         srcBlockInput->addSingleInput("max mass density", true, "The maximum mass density within the geometry");
+        srcBlockInput->addSingleInput("shape name", false, "The name of a shape that is already defined, instead of a shape input block.");
+        srcBlockInput->addSingleInput("min theta", false, "The minimum theta angle of the particles, in degrees.");
+        srcBlockInput->addSingleInput("max theta", false, "The maximum theta angle of the particles, in degrees.");
+        srcBlockInput->addSingleInput("min phi", false, "The minimum phi angle of the particles, in degrees.");
+        srcBlockInput->addSingleInput("max phi", false, "The maximum phi angle of the particles, in degrees.");
     }
 
     EGS_FANO_SOURCE_EXPORT string getExample() {

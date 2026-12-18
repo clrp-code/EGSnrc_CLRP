@@ -112,6 +112,7 @@ extern "C" {
         geomBlockInput->addSingleInput("points", true, "A list of 2D or 3D (for type=EGS_Pyramid) positions. For 3D points, they must reside on a plane. These create a polygon that define the base of the pyramid.");
         geomBlockInput->addSingleInput("tip", true, "The 3D position of the tip of the pyramid (x, y ,z)");
         geomBlockInput->addSingleInput("closed", false, "0 (open) or 1 (closed). When missing or set to 0, the pyramid is open, otherwise it is closed by the plane in which the pyramid base is defined.", {"0", "1"});
+        geomBlockInput->addSingleInput("boundary tolerance", false, "The distance, in cm, within which a particle is considered to be on a boundary of this geometry. Defaults to the egs++ distance epsilon.");
     }
 
     EGS_PYRAMID_EXPORT string getExample() {
