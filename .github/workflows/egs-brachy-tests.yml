@@ -85,7 +85,7 @@ jobs:
             git fetch origin develop
             git checkout -B ci-under-test FETCH_HEAD
           fi
-          git -C HEN_HOUSE/user_codes/egs_brachy log --oneline -1
+          git -C "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy" log --oneline -1
 
       - name: Build EGSnrc and egs_brachy
         run: |
