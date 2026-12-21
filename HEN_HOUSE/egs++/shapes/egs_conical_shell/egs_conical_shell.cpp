@@ -55,6 +55,10 @@ static shared_ptr<EGS_BlockInput> EGS_CONICAL_SHELL_LOCAL shapeBlockInput = make
 CSSSLayer::CSSSLayer(EGS_Float t, EGS_Float rit, EGS_Float rot, EGS_Float rib, EGS_Float rob, EGS_Float z):
     thick(t), ri_top(rit), ro_top(rot), ri_bot(rib), ro_bot(rob), zo(z) {
 
+    if (!(thick > 0 && ri_top >= 0 && ri_bot >= 0 && ro_top >= ri_top &&
+            ro_bot >= ri_bot && (ro_top > ri_top || ro_bot > ri_bot))) {
+        egsFatal("Invalid conical shell dimensions.\n");
+    }
     ro_max = max(ro_top, ro_bot);
     ro_min = min(ro_top, ro_bot);
 
@@ -64,14 +68,10 @@ CSSSLayer::CSSSLayer(EGS_Float t, EGS_Float rit, EGS_Float rot, EGS_Float rib, E
     o_slope = (ro_bot - ro_top)/thick;
     i_slope = (ri_bot - ri_top)/thick;
 
-    const_width = ((ro_bot - ri_bot) - (ro_top - ri_top))  < 1E-5;
-
-    vout = M_PI/3.*(3*ro_max+thick*fabs(o_slope))*thick*thick*fabs(o_slope);
-    vout += M_PI*ro_min*ro_min*thick;
-
-    vin  = M_PI/3.*(3*ri_max+thick*fabs(i_slope))*thick*thick*fabs(i_slope);
-    vin += M_PI*ri_min*ri_min*thick;
-
+    // The direct method requires a cylinder, including a cylindrical annulus.
+    const_width = ro_top == ro_bot && ri_top == ri_bot;
+    vout = M_PI*thick*(ro_top*ro_top + ro_top*ro_bot + ro_bot*ro_bot)/3;
+    vin  = M_PI*thick*(ri_top*ri_top + ri_top*ri_bot + ri_bot*ri_bot)/3;
     volume = vout - vin;
 
 }
@@ -98,28 +98,23 @@ void CSSSLayer::getRZEqualWidth(EGS_RandomGenerator *rndm, EGS_Float &r, EGS_Flo
     z = thick*(rndm->getUniform());
     EGS_Float ri = getRiAtZ(z);
     EGS_Float ro = getRoAtZ(z);
-    r = ri+(ro-ri)*sqrt(rndm->getUniform());
+    r = sqrt(ri*ri + (ro-ri)*(ro+ri)*rndm->getUniform());
 }
 
 void CSSSLayer::getRZRejection(EGS_RandomGenerator *rndm, EGS_Float &r, EGS_Float &z) {
 
-    int count = 0;
-
-    while (1) {
-        z = thick*(rndm->getUniform());
-        r = ri_min+(ro_max-ri_min)*rndm->getUniform();
-
-        if (r <= getRoAtZ(z) && r >= getRiAtZ(z)) {
-            EGS_Vector point = getPointInCircleAtZ(rndm, r, z);
-            point.z += zo;
-            return;
-        }
-
-        if (count++ > 1000) {
-            egsWarning("egs_conical_shell: Less than .1%% of random points are being accepted");
-        }
-
-    }
+    // Both the width and sum of radii are linear in z. Their separate
+    // maxima bound the annular area divided by pi, even for a thin shell.
+    const EGS_Float bound = max(ro_top-ri_top, ro_bot-ri_bot) *
+                            max(ro_top+ri_top, ro_bot+ri_bot);
+    EGS_Float ri, ro, area;
+    do {
+        z = thick*rndm->getUniform();
+        ri = getRiAtZ(z);
+        ro = getRoAtZ(z);
+        area = (ro-ri)*(ro+ri);
+    } while (bound*rndm->getUniform() >= area);
+    r = sqrt(ri*ri + area*rndm->getUniform());
 
 }
 
