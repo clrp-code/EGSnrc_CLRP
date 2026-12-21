@@ -16,7 +16,7 @@ int main() {
     const int n = 250000;
     for (const auto &d : cases) {
         CSSSLayer layer(1, d[0], d[1], d[2], d[3], 0);
-        double area = 0, moment = 0, sum_z = 0, sum_fraction = 0;
+        double area = 0, moment = 0, sum_z = 0, sum_fraction = 0, sum_fraction2 = 0;
         for (int i=0; i<n; ++i) {
             // Independent midpoint quadrature for the volume and mean z.
             double z = (i+0.5)/n;
@@ -38,17 +38,22 @@ int main() {
             }
             sum_z += z;
             sum_fraction += u;
+            sum_fraction2 += u*u;
         }
         double volume_error = layer.volume/(std::acos(-1.)*area/n)-1;
         double z_error = sum_z/n - moment/area;
-        double radial_error = sum_fraction/n - 0.5;
+        double mean = sum_fraction/n;
+        double radial_error = mean - 0.5;
+        double variance_error = sum_fraction2/n - mean*mean - 1./12;
         // The fixed-seed mean tolerances allow four standard errors
-        // even for a variable bounded only by 0 and 1.
+        // even for a variable bounded only by 0 and 1. For a uniform
+        // fraction the variance has standard error about sqrt(1/(180*n)).
         if (!(std::fabs(volume_error) < 1e-5 && std::fabs(z_error) < .004 &&
-                std::fabs(radial_error) < .004)) {
+                std::fabs(radial_error) < .004 && std::fabs(variance_error) < .001)) {
             std::fprintf(stderr, "(%g,%g) to (%g,%g): relative volume error %g, "
-                         "mean z error %g, mean area fraction error %g\n",
-                         d[0], d[1], d[2], d[3], volume_error, z_error, radial_error);
+                         "mean z error %g, area fraction mean error %g, variance error %g\n",
+                         d[0], d[1], d[2], d[3], volume_error, z_error, radial_error,
+                         variance_error);
             ++failures;
         }
     }

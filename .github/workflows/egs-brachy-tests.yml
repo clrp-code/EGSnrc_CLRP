@@ -112,6 +112,7 @@ jobs:
           source "$HOME/EGSnrc_CLRP/eb-env.sh"
           set -eo pipefail
           command -v egs_brachy
+          make -C "$HOME/EGSnrc_CLRP/HEN_HOUSE/egs++/tests/conical_shell" check
           if [ -f "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/pytest.ini" ]; then
             cd "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
             # pull requests leave out the tests marked slow

@@ -52,18 +52,17 @@
 static bool EGS_CONICAL_SHELL_LOCAL inputSet = false;
 static shared_ptr<EGS_BlockInput> EGS_CONICAL_SHELL_LOCAL shapeBlockInput = make_shared<EGS_BlockInput>("shape");
 
-CSSSLayer::CSSSLayer(EGS_Float t, EGS_Float rit, EGS_Float rot, EGS_Float rib, EGS_Float rob, EGS_Float z):
+CSSSLayer::CSSSLayer(EGS_Float t, EGS_Float rit, EGS_Float rot, EGS_Float rib,
+                     EGS_Float rob, EGS_Float z, size_t layer_number):
     thick(t), ri_top(rit), ro_top(rot), ri_bot(rib), ro_bot(rob), zo(z) {
 
     if (!(thick > 0 && ri_top >= 0 && ri_bot >= 0 && ro_top >= ri_top &&
             ro_bot >= ri_bot && (ro_top > ri_top || ro_bot > ri_bot))) {
-        egsFatal("Invalid conical shell dimensions.\n");
+        egsFatal("egs_conical_shell: invalid dimensions for layer %zu. "
+                 "Thickness = %g, top radii = %g %g, bottom radii = %g %g "
+                 "(inner then outer).\n",
+                 layer_number, thick, ri_top, ro_top, ri_bot, ro_bot);
     }
-    ro_max = max(ro_top, ro_bot);
-    ro_min = min(ro_top, ro_bot);
-
-    ri_max = max(ri_top, ri_bot);
-    ri_min = min(ri_top, ri_bot);
 
     o_slope = (ro_bot - ro_top)/thick;
     i_slope = (ri_bot - ri_top)/thick;
@@ -157,7 +156,8 @@ EGS_Vector EGS_ConicalShellStackShape::getPoint(EGS_RandomGenerator *rndm) {
 void EGS_ConicalShellStackShape::addLayer(EGS_Float thick,
         EGS_Float ri_top, EGS_Float ro_top, EGS_Float ri_bot,EGS_Float ro_bot) {
 
-    CSSSLayer *layer = new CSSSLayer(thick, ri_top, ro_top, ri_bot, ro_bot, total_thick);
+    CSSSLayer *layer = new CSSSLayer(thick, ri_top, ro_top, ri_bot, ro_bot,
+                                     total_thick, layers.size()+1);
     layers.push_back(layer);
     total_thick += thick;
 
@@ -199,8 +199,8 @@ extern "C" {
 
         auto blockPtr = shapeBlockInput->addBlockInput("layer");
         blockPtr->addSingleInput("thickness", true, "The thickness of the layer");
-        blockPtr->addSingleInput("top radii", false, "1 (outer radius, inner radius assumed to be 0) or 2 (outer and inner radius) inputs, only required for top layer");
-        blockPtr->addSingleInput("bottom radii", true, "1 (outer radius, inner radius assumed to be 0) or 2 (outer and inner radius) inputs");
+        blockPtr->addSingleInput("top radii", false, "Enter the outer radius alone (inner radius zero) or the inner and outer radius, in that order. If omitted after the first layer, use the previous bottom radii.");
+        blockPtr->addSingleInput("bottom radii", true, "Enter the outer radius alone (inner radius zero) or the inner and outer radius, in that order.");
     }
 
     EGS_CONICAL_SHELL_EXPORT string getExample() {
