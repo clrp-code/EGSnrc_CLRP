@@ -760,7 +760,37 @@ public:
         return boundaryTolerance;
     };
 
-    /*! \brief Get the global region number for the first region in the geometry */
+    /*! \brief One placement of a child with a contiguous block of regions. */
+    struct RegionPlacement {
+        EGS_BaseGeometry *geometry; //!< Borrowed child, owned by the geometry tree
+        int offset;                 //!< First region in the immediate parent
+    };
+
+    /*! \brief Enumerate direct child placements in region order.
+
+        For each entry, the child's region i maps to offset + i in this
+        geometry. Add offsets along a path to obtain simulation region
+        numbers. A child may occur more than once. The result can have gaps
+        (padding or unassigned regions) and does not include components
+        without a contiguous mapping, such as the dimensions of a product.
+        The default implementation reports no placements, so an empty
+        result does not tell a geometry without children from a composite
+        geometry that does not report them: an N-dimensional geometry,
+        EGS_FastEnvelope, or a geometry from another library that does not
+        implement this function. Query after construction, while the
+        parent and its children are alive.
+    */
+    virtual vector<RegionPlacement> getRegionPlacements() const {
+        return {};
+    }
+
+    /*! \brief Get the global region number for the first region in the geometry
+
+        This searches the children by name and returns the first match it
+        finds, which is not always the first placement in region order. It
+        returns -1 for a geometry it does not search, e.g. the base geometry
+        of an envelope. Use getRegionPlacements() to find every placement.
+    */
     virtual int getGlobalRegionOffset(const string geomName);
 
     /*! \brief Get a list of all the regions labeled with a number */
