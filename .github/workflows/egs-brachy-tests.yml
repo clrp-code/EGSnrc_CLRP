@@ -112,7 +112,7 @@ jobs:
           source "$HOME/EGSnrc_CLRP/eb-env.sh"
           set -eo pipefail
           command -v egs_brachy
-          for t in conical_shell switched_envelope_active union_shared_faces prism_parallel_rays; do
+          for t in conical_shell switched_envelope_active union_shared_faces prism_parallel_rays region_placements repeated_geometries; do
             make -C "$HOME/EGSnrc_CLRP/HEN_HOUSE/egs++/tests/$t" check
           done
           if [ -f "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/pytest.ini" ]; then
