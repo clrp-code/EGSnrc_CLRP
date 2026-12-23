@@ -101,9 +101,10 @@ jobs:
           path: ~/EGSnrc_CLRP/HEN_HOUSE/log/
           if-no-files-found: ignore
 
-      - name: Run the tests
-        env:
-          EVENT: ${{ github.event_name }}
+      # Each directory of egs++/tests holds a small test program with its own
+      # Makefile. All of them run, so a new test needs no change here. A
+      # failure does not keep the other egs++ tests from running.
+      - name: Run the egs++ tests
         run: |
           # the EGSnrc environment script has commands that are allowed to
           # fail, so it is read with stopping on errors turned off (the
@@ -111,10 +112,28 @@ jobs:
           set +e
           source "$HOME/EGSnrc_CLRP/eb-env.sh"
           set -eo pipefail
-          command -v egs_brachy
-          for t in conical_shell switched_envelope_active union_shared_faces prism_parallel_rays; do
-            make -C "$HOME/EGSnrc_CLRP/HEN_HOUSE/egs++/tests/$t" check
+          failed=""
+          for makefile in "$HOME/EGSnrc_CLRP/HEN_HOUSE/egs++/tests"/*/Makefile; do
+            dir=$(dirname "$makefile")
+            name=$(basename "$dir")
+            echo "::group::$name"
+            make -C "$dir" -k -j "$(getconf _NPROCESSORS_ONLN)" check || failed="$failed $name"
+            echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed egs++ tests:$failed"
+            exit 1
+          fi
+
+      - name: Run the egs_brachy tests
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # stopping on errors is off while the script is read, as above
+          set +e
+          source "$HOME/EGSnrc_CLRP/eb-env.sh"
+          set -eo pipefail
+          command -v egs_brachy
           if [ -f "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy/egs_brachy/pytest.ini" ]; then
             cd "$HOME/EGSnrc_CLRP/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
             # pull requests leave out the tests marked slow
