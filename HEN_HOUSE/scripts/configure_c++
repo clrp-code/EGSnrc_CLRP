@@ -536,11 +536,16 @@ cd $hen_house/egs++
 make_jobs=$( $hen_house/scripts/get_make_jobs )
 if test $make_jobs -gt 1; then
     echo "Using $make_jobs parallel jobs" >&5
+    # Ctrl-C stops make, but some shells would then go on with this script
+    trap 'trap - INT; kill -INT $$' INT
     $make_prog -j $make_jobs EGS_CONFIG=$egs_config >&5 2>&5
+    make_status=$?
+    trap - INT
 else
     $make_prog EGS_CONFIG=$egs_config >&5 2>&5
+    make_status=$?
 fi
-if test $? -eq 0; then
+if test $make_status -eq 0; then
     echo " ********************** OK ************************" >&5
     echo >&2 "OK"
     egspp_ok=yes

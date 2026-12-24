@@ -355,10 +355,24 @@ echo "Compilation list: $compile_list" >&3
 # another. The loop below then adds them to the log, in the order of the list.
 make_jobs=$( $HEN_HOUSE/scripts/get_make_jobs )
 build_dir=
+# Several user codes link this object file, and each of them would rebuild it
+# if it is out of date
+c_utils=$HEN_HOUSE/lib/$my_machine/egs_c_utils
+if test $make_jobs -gt 1 && test "x$compile_list" != x && test -f $c_utils.c &&
+   grep '^CUTIL_OBJECTS =.*egs_c_utils\.o *$' $EGS_CONFIG >/dev/null; then
+    if test ! -f $c_utils.o || test "x$( find $c_utils.c -newer $c_utils.o )" != x; then
+        echo "Compiling one user code at a time: egs_c_utils.o is not up to date" >&2
+        echo "Compiling one user code at a time: $c_utils.o is not up to date" >&3
+        make_jobs=1
+    fi
+fi
 if test $make_jobs -gt 1 && test "x$compile_list" != x; then
     build_dir=$( mktemp -d "${TMPDIR:-/tmp}/egs_build.XXXXXX" ) || build_dir=
 fi
 if test "x$build_dir" != x; then
+    # Ctrl-C stops the compilations, but some shells would then go on with this
+    # script and compile the user codes that are left, one at a time
+    trap 'rm -rf "$build_dir"; trap - INT; kill -INT $$' INT
     parallel_list=
     for uc in $compile_list; do
         # a user code given twice must not be compiled twice at the same time
@@ -415,6 +429,7 @@ done
 
 if test "x$build_dir" != x; then
     rm -rf "$build_dir"
+    trap - INT
 fi
 
 # move configuration log to log directory
