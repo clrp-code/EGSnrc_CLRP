@@ -354,10 +354,10 @@ void egs_mird::getCurrentResult(EGS_Float &sum, EGS_Float &sum2, EGS_Float &norm
 
 int egs_mird::simulateSingleShower() {
     int ireg;
+	int decayReg; // region in which the source starts the particle, -1 if it is outside of the geometry
 	int ntry = 0;
 	discard = 0;
 	last_case = current_case;
-	setEdep(0);
 	do {
 		ntry++;
 		if (ntry > 100000) {
@@ -366,8 +366,15 @@ int egs_mird::simulateSingleShower() {
 					   " attempts\n");
 			return 1;
 		}
+
+		// egs_radionuclide_source can deposit energy where the decay occurs. It sets getEdep() and calls
+		// userScoring(), which only reaches ausgab() if the decay is outside of the geometry. top_p is still
+		// the last particle of the previous shower then, so clear its region to have ausgab() ignore the call
+		setEdep(0);
+		top_p.ir = -1;
 		current_case = source->getNextParticle(rndm,p.q,p.latch,p.E,p.wt,p.x,p.u);
 		ireg = geometry->isWhere(p.x);
+		decayReg = ireg;
 		if (ireg < 0) {
 			EGS_Float t = veryFar;
 			ireg = geometry->howfar(ireg,p.x,p.u,t);
@@ -379,17 +386,26 @@ int egs_mird::simulateSingleShower() {
 	
 	p.ir = ireg; // global geometry region is set
 
-	// if getEdep() is non-zero, then egs_radionuclide_source has invoked userScoring from egs_application
-	// so we score the same here for our 3ddose array
-	int ir = top_p.ir-offset;
-	if (ir > -1 && nreg > ir && ireg && getEdep())
-		score->score(ir, getEdep()*(!p.wt?1:p.wt)); // egs_radionuclide_source sets weight to 0, so use 1
-													// for scoring here
 	int err = startNewShower();
 	if (err) {
 		return err;
 	}
 	
+	// if getEdep() is non-zero, then egs_radionuclide_source has invoked userScoring from egs_application
+	// so we score the same here for our 3ddose array, in the region of the decay. This has to come after
+	// startNewShower(), which starts the new history in the 3ddose array
+	int ir = decayReg-offset;
+	EGS_Float localEdep = getEdep();
+	if (decayReg > -1 && ir > -1 && nreg > ir && localEdep > 0) {
+		if (p.wt) // egs_radionuclide_source sets weight to 0 if there is no particle to transport
+			localEdep *= p.wt;
+		if (score_tlen) { // Normalize to dose to match track length, there is no dose in vacuum
+			int med = doseg->medium(ir);
+			localEdep = med < 0 ? 0 : localEdep/(the_media->rho[med]*doseg->getRelativeRho(ir)*doseg->getVolume(ir));
+		}
+		score->score(ir, localEdep);
+	}
+
 	ireg = doseg->isWhere(p.x); // ireg now holds scoring geometry local region
 	
 	if (score_tlen && p.q) { // Tracklength scoring and a non-photon
