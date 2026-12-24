@@ -150,7 +150,7 @@ int egs_mird::initScoring() {
 		// Get scoring type and get output file name
 		if (!options->getInput("type",type)) {
 			if (type != "3ddose" && type != "b3ddose")
-				egsFatal("initScoring(): %s does not name a valid type\n", type);
+				egsFatal("initScoring(): %s does not name a valid type\n", type.c_str());
 		}
 		else {
 			egsWarning("initScoring(): did not find 'type' input, assuming 3ddose output preferred\n");
@@ -511,7 +511,7 @@ int egs_mird::output_3ddose() {
 		return 1;
     }
     else {
-        egsFatal("\noutput_3ddose(): Failed to open file %s for writing.\n", fileName);
+        egsFatal("\noutput_3ddose(): Failed to open file %s for writing.\n", fileName.c_str());
 		return 0;
     }
 }
@@ -592,7 +592,7 @@ int egs_mird::output_b3ddose() {
 		return 1;
     }
     else {
-        egsFatal("\noutput_b3ddose(): Failed to open file %s for writing.\n", fileName);
+        egsFatal("\noutput_b3ddose(): Failed to open file %s for writing.\n", fileName.c_str());
 		return 0;
     }	
 }
