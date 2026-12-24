@@ -422,11 +422,17 @@ int egs_mird::simulateSingleShower() {
 			return 1;
 		}
 
+		setTimeIndex(-1); // no time index, unless the source sets one
+
 		// egs_radionuclide_source can deposit energy where the decay occurs, collect it in source_edep
 		source_edep = 0;
 		collect_source_edep = true;
 		current_case = source->getNextParticle(rndm,p.q,p.latch,p.E,p.wt,p.x,p.u);
 		collect_source_edep = false;
+
+		// Move dynamic geometries to their position at the time index of this particle
+		geometry->getNextGeom(rndm);
+
 		ireg = geometry->isWhere(p.x);
 		decayReg = ireg;
 		if (ireg < 0) {
