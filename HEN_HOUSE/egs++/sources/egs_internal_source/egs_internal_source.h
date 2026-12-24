@@ -74,8 +74,11 @@ public:
 	EGS_InternalSource(EGS_Input *, EGS_ObjectFactory *f=0);
 	
     ~EGS_InternalSource() {
-        if (geom)
-            delete geom;
+        if (geom) {
+            if (!geom->deref()) {
+                delete geom;
+            }
+        }
         if (reg) {
 			vector<int>().swap(*reg);
             delete reg;
