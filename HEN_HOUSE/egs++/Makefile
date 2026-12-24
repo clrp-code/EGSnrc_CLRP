@@ -241,7 +241,7 @@ realclean:
 
 # Inter-library ordering constraints for parallel builds (make -j)
 egs_nd_geometry: egs_planes
-egs_autoenvelope: egs_gtransformed
+egs_autoenvelope: egs_gtransformed egs_nd_geometry
 egs_lattice: egs_gtransformed
 egs_glib: egs_nd_geometry egs_planes
 egs_rz: egs_planes egs_cylinders egs_nd_geometry
