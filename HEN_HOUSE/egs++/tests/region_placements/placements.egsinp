@@ -77,6 +77,52 @@
     :stop geometry:
 
     :start geometry:
+        library = egs_genvelope
+        name = fast_envelope
+        base geometry = ball
+        inscribe in regions = small 0
+        inscribe in regions = shells 0
+    :stop geometry:
+
+    :start geometry:
+        library = egs_genvelope
+        name = compact_fast_envelope
+        base geometry = ball
+        new indexing style = 1
+        inscribe in regions = small 0
+        inscribe in regions = shells 0
+    :stop geometry:
+
+    # shares its lower face with the slabs
+    :start geometry:
+        library = egs_planes
+        type = EGS_Zplanes
+        name = plate
+        positions = -2 -1.9
+        :start media input:
+            media = SMALL
+        :stop media input:
+    :stop geometry:
+
+    :start geometry:
+        library = egs_genvelope
+        name = plate_envelope
+        base geometry = slabs
+        new indexing style = 1
+        inscribed geometries = small shells plate
+    :stop geometry:
+
+    :start geometry:
+        library = egs_genvelope
+        name = fast_plate_envelope
+        base geometry = slabs
+        new indexing style = 1
+        inscribe in regions = small 0
+        inscribe in regions = shells 2
+        inscribe in regions = plate 0
+    :stop geometry:
+
+    :start geometry:
         library = egs_gtransformed
         name = copy
         my geometry = shells
