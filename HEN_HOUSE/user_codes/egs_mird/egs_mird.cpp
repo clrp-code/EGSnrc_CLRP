@@ -89,16 +89,14 @@ class APP_EXPORT egs_mird : public EGS_AdvancedApplication {
 public:
     // Constructor
     egs_mird(int argc, char **argv) :
-        EGS_AdvancedApplication(argc,argv), score(0), nreg(0), binDose(false), scaling(1.0),
+        EGS_AdvancedApplication(argc,argv), score(0), doseg(0), nreg(0), regWeight_wgt(0),
+		binDose(false), scaling(1.0),
 		fileName(""), type("") {};
 
     // Destructor
     ~egs_mird() {
         if (score) {
             delete score;
-        }
-        if (doseg) {
-            delete doseg;
         }
 		for (int i = 0; i < muenDat.size(); i++)
 			delete muenDat[i];
