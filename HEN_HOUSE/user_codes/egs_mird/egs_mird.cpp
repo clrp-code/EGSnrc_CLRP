@@ -162,13 +162,11 @@ int egs_mird::initScoring() {
 		}
 		string gName;
 		if (options->getInput("scoring geometry",gName)) {
-			egsWarning("initScoring(): did not find 'scoring geometry' input\n");
+			egsFatal("initScoring(): did not find 'scoring geometry' input\n");
 		}
 		doseg = EGS_BaseGeometry::getGeometry(gName);
 		if (!doseg) {
-			egsWarning("createGeometry(gtransformed): no geometry named %s"
-					   " is defined\n",gName.c_str());
-			return 0;
+			egsFatal("initScoring(): no geometry named %s is defined\n", gName.c_str());
 		}
 		
 		// Check primary geometry for being type XYZ
@@ -230,7 +228,7 @@ int egs_mird::ausgab(int iarg) {
 		EGS_Float muen_val = muenDat[the_useful->medium-1]->interpolateFast(the_epcont->gle);
 		
 		EGS_Float aux = the_epcont->tvstep*top_p.E*muen_val*top_p.wt;
-		EGS_Float vol = geometry->getVolume(ir);
+		EGS_Float vol = doseg->getVolume(ir);
 
 		if (vol > 0 && aux > 0) {
 			aux /= vol;
@@ -399,7 +397,7 @@ int egs_mird::simulateSingleShower() {
 		if (ireg >= 0 && ireg < nreg && aux > 0) { // Score it
 			aux *= p.wt; // Scale by particle weight
 			EGS_Float norm2 = the_media->rho[doseg->medium(ireg)]*doseg->getRelativeRho(ireg);
-			norm2 *= geometry->getVolume(ireg);
+			norm2 *= doseg->getVolume(ireg);
 			aux /= norm2; // Normalize to dose to match track length
 			score->score(ireg,aux);
 		}
@@ -545,15 +543,15 @@ int egs_mird::output_b3ddose() {
         // Output voxel boundaries
 		buffer = (char*)(&bound);
         for (int i = 0; i <= nx; i++) {
-            bound = geometry->getBound(0,i);
+            bound = doseg->getBound(0,i);
 			out.write(buffer,nb); 
         }
         for (int j = 0; j <= ny; j++) {
-            bound = geometry->getBound(1,j);
+            bound = doseg->getBound(1,j);
 			out.write(buffer,nb); 
         }
         for (int k = 0; k <= nz; k++) {
-            bound = geometry->getBound(2,k);
+            bound = doseg->getBound(2,k);
 			out.write(buffer,nb); 
         }
 		

@@ -54,6 +54,7 @@ EGS_InternalSource::EGS_InternalSource(EGS_Input *input,
 			egsFatal("EGS_InternalSource: no geometry named %s\n", geom_name.c_str());
         if (geom->getType()!="EGS_XYZGeometry")
 			egsFatal("EGS_InternalSource: geometry %s not type XYZ\n", geom_name.c_str());
+        geom->ref();
     }
 	else
 		egsFatal("EGS_InternalSource: no \"geometry\" input found\n");
@@ -116,7 +117,7 @@ EGS_InternalSource::EGS_InternalSource(EGS_Input *input,
 	// Output ---------------------------------------------------------------------------------
     otype = "EGS_InternalSource";
 	description = "Internal source for ";
-	description += geom->ref();
+	description += geom->getName();
 	description += " XYZ geometry";
 	if (q == -1) {
 		description += ", electrons";
