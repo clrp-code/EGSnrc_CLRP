@@ -222,8 +222,8 @@ int egs_mird::initScoring() {
 				   "               scoring in the copy that starts at region %d\n", (int)offsets.size(), doseg->getName().c_str(), offset);
 	}
 	if (offsets.empty()) {
-		// Not all geometries can tell (e.g. an envelope with "inscribe in regions"), so check the center of all
-		// voxels. Something else, with other region numbers, can be inside of a voxel
+		// Not all geometries can tell (e.g. one from another library), so check the center of all voxels. Something
+		// else, with other region numbers, can be inside of a voxel
 		int nx = doseg->getNRegDir(0), nxy = nx*doseg->getNRegDir(1), nfound = 0;
 		for (int i = 0; i < nreg && offset >= 0; i++) {
 			int ind[3] = {i%nx, i%nxy/nx, i/nxy};
@@ -240,7 +240,7 @@ int egs_mird::initScoring() {
 			egsFatal("initScoring(): the voxels of the scoring geometry %s were not found in the simulation geometry.\n"
 					 "               It has to be the simulation geometry or a part of it. If it is transformed, the\n"
 					 "               geometry around it has to be of a type that reports the regions of its parts, e.g.\n"
-					 "               an egs_genvelope without \"inscribe in regions\"\n", doseg->getName().c_str());
+					 "               an egs_genvelope\n", doseg->getName().c_str());
 		}
 	}
 	

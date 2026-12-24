@@ -77,6 +77,47 @@ static void properties(const string &name, int first) {
     check(g->getBScaling(-1) == 1, name + " negative index");
 }
 
+// Two envelopes with the same parts and the same indexing style have to give
+// the same regions along a line through all parts, and the same first region
+// of a part that is looked up by its name. The line crosses nsteps faces.
+static void sameRegions(const string &name, const string &other, size_t nsteps) {
+    EGS_BaseGeometry *g[2] = {geometry(name), geometry(other)};
+    check(g[0]->regions() == g[1]->regions(), name + " number of regions");
+    const EGS_Vector start(0, 0, -4), u(0, 0, 1);
+    vector<int> steps[2], sections[2];
+    for (int k=0; k<2; ++k) {
+        int region = -1;
+        EGS_Vector x = start;
+        for (int i=0; i<20; ++i) {
+            EGS_Float t = veryFar;
+            int medium = -1;
+            int next = g[k]->howfar(region, x, u, t, &medium);
+            if (next == region) {
+                break;
+            }
+            x += u*t;
+            region = next;
+            steps[k].push_back(region);
+            if (region < 0) {
+                break;
+            }
+            check(region < g[k]->regions() && medium == g[k]->medium(region), g[k]->getName() + " step");
+            check(g[k]->isRealRegion(region) && g[k]->hownear(region, x + u*0.01) > 0, g[k]->getName() + " region after a step");
+        }
+        EGS_GeometryIntersections sec[20];
+        int n = g[k]->computeIntersections(-1, 20, start, u, sec);
+        for (int i=0; i<n; ++i) {
+            sections[k].push_back(sec[i].ireg);
+        }
+        sections[k].push_back(-1);
+    }
+    check(steps[0].size() == nsteps && steps[0] == steps[1], name + " howfar");
+    check(sections[0].size() == nsteps + 1 && sections[0] == sections[1], name + " computeIntersections");
+    for (const char *part : {"small", "shells", "plate", "absent"}) {
+        check(g[0]->getGlobalRegionOffset(part) == g[1]->getGlobalRegionOffset(part), name + " offset of " + part);
+    }
+}
+
 // Query the parent in both regions of a copy of the beads that
 // is placed at center, and compare with the regions of its placement.
 static void copy(const string &name, size_t index, const EGS_Vector &center) {
@@ -116,6 +157,10 @@ int main() {
     placements("compact_cd", {{"small", 0}, {"shells", 2}, {"small", 4}});
     placements("envelope", {{"ball", 0}, {"small", 1}, {"shells", 3}});
     placements("compact_envelope", {{"ball", 0}, {"small", 1}, {"shells", 2}});
+    placements("fast_envelope", {{"ball", 0}, {"small", 1}, {"shells", 3}});
+    placements("compact_fast_envelope", {{"ball", 0}, {"small", 1}, {"shells", 2}});
+    placements("fast_plate_envelope", {{"slabs", 0}, {"small", 4}, {"shells", 5}, {"plate", 7}});
+    placements("misplaced", {{"ball", 0}, {"shells", 3}});
     placements("nested", {{"ball", 0}, {"compact_cd", 1}});
     placements("copy", {{"shells", 0}});
     placements("stack", {{"small", 0}, {"shells", 2}});
@@ -154,6 +199,13 @@ int main() {
     properties("compact_cd", 2);
     properties("envelope", 3);
     properties("compact_envelope", 2);
+    properties("fast_envelope", 3);
+    properties("compact_fast_envelope", 2);
+    // ball, small, ball, both shells (outer, inner, outer), ball, outside
+    sameRegions("fast_envelope", "envelope", 8);
+    sameRegions("compact_fast_envelope", "compact_envelope", 8);
+    // from outside directly into the plate: plate, slab 0, small, slabs 0 to 2, shells, slabs 2 and 3, outside
+    sameRegions("fast_plate_envelope", "plate_envelope", 12);
     properties("nested", 3);
     properties("smart", 4);
     properties("moving", 0);
