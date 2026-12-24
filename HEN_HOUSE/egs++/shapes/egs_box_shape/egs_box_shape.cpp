@@ -49,7 +49,7 @@ extern "C" {
     EGS_BOX_SHAPE_EXPORT string getExample() {
         string example {
             R"(
-        #:start shape:
+        :start shape:
             library = egs_box_shape
             box size = the side length, or the x, y and z side lengths
         :stop shape:
