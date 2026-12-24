@@ -32,6 +32,7 @@
 #
 ################################################################################
 */
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -130,7 +131,25 @@ public:
 protected:
     int simulateSingleShower();
     int startNewShower();
+	
+	// Density of a region of the scoring geometry, 0 in vacuum
+	EGS_Float getRho(int ir) {
+		int med = doseg->medium(ir);
+		return med < 0 ? 0 : the_media->rho[med]*doseg->getRelativeRho(ir);
+	};
 };
+
+// Collect the global region numbers of the first region of g for every copy of g in the geometry base,
+// where first is the global number of the first region of base
+static void findOffsets(EGS_BaseGeometry *base, EGS_BaseGeometry *g, int first, vector<int> &offsets) {
+	if (base == g) {
+		offsets.push_back(first);
+		return;
+	}
+	vector<EGS_BaseGeometry::RegionPlacement> placements = base->getRegionPlacements();
+	for (size_t i = 0; i < placements.size(); i++)
+		findOffsets(placements[i].geometry, g, first+placements[i].offset, offsets);
+}
 
 void egs_mird::describeUserCode() const {
     egsInformation(
@@ -188,11 +207,42 @@ int egs_mird::initScoring() {
 	
 	delete options;
 	
-	// A fairly not robust method, querying what geometry returns and doseg region numbers for voxel 0 in doseg;
+	// Query which region geometry returns for voxel 0 in doseg. This only works if doseg is not transformed and
+	// nothing else is in voxel 0, so geometry is asked for the region numbers of doseg first
 	EGS_Vector offPoint(doseg->getBound(0,0)+(doseg->getBound(0,1)-doseg->getBound(0,0))/100.0,
 	doseg->getBound(1,0)+(doseg->getBound(1,1)-doseg->getBound(1,0))/100.0,
 	doseg->getBound(2,0)+(doseg->getBound(2,1)-doseg->getBound(2,0))/100.0);
 	offset = geometry->isWhere(offPoint);
+	vector<int> offsets;
+	findOffsets(geometry, doseg, 0, offsets);
+	if (offsets.size() && find(offsets.begin(), offsets.end(), offset) == offsets.end())
+		offset = offsets[0];
+	if (offsets.size() > 1) {
+		egsWarning("initScoring(): the simulation geometry has %d copies of the scoring geometry %s,\n"
+				   "               scoring in the copy that starts at region %d\n", (int)offsets.size(), doseg->getName().c_str(), offset);
+	}
+	if (offsets.empty()) {
+		// Not all geometries can tell (e.g. an envelope with "inscribe in regions"), so check the center of all
+		// voxels. Something else, with other region numbers, can be inside of a voxel
+		int nx = doseg->getNRegDir(0), nxy = nx*doseg->getNRegDir(1), nfound = 0;
+		for (int i = 0; i < nreg && offset >= 0; i++) {
+			int ind[3] = {i%nx, i%nxy/nx, i/nxy};
+			EGS_Float x[3];
+			for (int j = 0; j < 3; j++)
+				x[j] = (doseg->getBound(j,ind[j])+doseg->getBound(j,ind[j]+1))/2;
+			int r = geometry->isWhere(EGS_Vector(x[0],x[1],x[2]))-offset;
+			if (r == i)
+				nfound++;
+			else if (r >= 0 && r < nreg)
+				offset = -1;
+		}
+		if (offset < 0 || !nfound) {
+			egsFatal("initScoring(): the voxels of the scoring geometry %s were not found in the simulation geometry.\n"
+					 "               It has to be the simulation geometry or a part of it. If it is transformed, the\n"
+					 "               geometry around it has to be of a type that reports the regions of its parts, e.g.\n"
+					 "               an egs_genvelope without \"inscribe in regions\"\n", doseg->getName().c_str());
+		}
+	}
 	
 	// Variance reduction technique setup
     options = input->takeInputItem("variance reduction");
@@ -225,6 +275,9 @@ int egs_mird::ausgab(int iarg) {
 	}
 
     if (score_tlen && !top_p.q && !iarg) {
+		if (the_useful->medium < 1) { // no dose in vacuum
+			return 0;
+		}
 		EGS_Float muen_val = muenDat[the_useful->medium-1]->interpolateFast(the_epcont->gle);
 		
 		EGS_Float aux = the_epcont->tvstep*top_p.E*muen_val*top_p.wt;
@@ -301,10 +354,12 @@ void egs_mird::outputResults() {
 	int ny = doseg->getNRegDir(1);
 	int nz = doseg->getNRegDir(2);
 	int nxy = nx*ny;
-	EGS_Float norm2  = the_media->rho[doseg->medium(nreg/2)]*doseg->getRelativeRho(nreg/2);
+	EGS_Float norm2  = getRho(nreg/2);
 			  norm2 *= (doseg->getBound(0,int(nx/2)+1)-doseg->getBound(0,int(nx/2)));
 			  norm2 *= (doseg->getBound(1,int(ny/2)+1)-doseg->getBound(1,int(ny/2)));
 			  norm2 *= (doseg->getBound(2,int(nz/2)+1)-doseg->getBound(2,int(nz/2)));
+	if (!score_tlen)
+		norm = norm2 > 0 ? norm/norm2 : 0; // no dose in vacuum
 	double sum, sumE;
 	
 	if (!fileName.compare("")) {
@@ -320,18 +375,18 @@ void egs_mird::outputResults() {
 		output_3ddose();
 		egsInformation("3ddose file output at %s\n", fileName.c_str());
 		score->currentResult(nreg/2, sum, sumE);
-		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f\%\n", nreg/2, sum*norm/(score_tlen?1.0:norm2), 100.0*double(sum==0?1.0:sumE/sum));
+		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f%%\n", nreg/2, sum*norm, 100.0*double(sum*norm==0?1.0:sumE/sum));
 	}
 	else if (type == "b3ddose") {
 		output_b3ddose();
 		egsInformation("b3ddose file output at %s\n", fileName.c_str());
 		score->currentResult(nreg/2, sum, sumE);
-		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f\%\n", nreg/2, sum*norm/(score_tlen?1.0:norm2), 100.0*double(sum==0?1.0:sumE/sum));
+		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f%%\n", nreg/2, sum*norm, 100.0*double(sum*norm==0?1.0:sumE/sum));
 	}
 	else {
 		egsInformation("outputResults(): Nothing was output\n");
 		score->currentResult(nreg/2, sum, sumE);
-		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f\%\n", nreg/2, sum*norm/(score_tlen?1.0:norm2), 100.0*double(sum==0?1.0:sumE/sum));
+		egsInformation("Dose at (center) region %d - %12.6e +/- %.5f%%\n", nreg/2, sum*norm, 100.0*double(sum*norm==0?1.0:sumE/sum));
 	}
 }
 
@@ -343,11 +398,11 @@ void egs_mird::getCurrentResult(EGS_Float &sum, EGS_Float &sum2, EGS_Float &norm
 		int ny = doseg->getNRegDir(1);
 		int nz = doseg->getNRegDir(2);
 		int nxy = nx*ny;
-		EGS_Float norm2  = the_media->rho[doseg->medium(nreg/2)]*doseg->getRelativeRho(nreg/2);
+		EGS_Float norm2  = getRho(nreg/2);
 				  norm2 *= (doseg->getBound(0,int(nx/2)+1)-doseg->getBound(0,int(nx/2)));
 				  norm2 *= (doseg->getBound(1,int(ny/2)+1)-doseg->getBound(1,int(ny/2)));
 				  norm2 *= (doseg->getBound(2,int(nz/2)+1)-doseg->getBound(2,int(nz/2)));
-		norm /= norm2;
+		norm = norm2 > 0 ? norm/norm2 : 0; // no dose in vacuum
 	}
 	score->currentScore(nreg/2, sum, sum2);
 }
@@ -367,12 +422,11 @@ int egs_mird::simulateSingleShower() {
 			return 1;
 		}
 
-		// egs_radionuclide_source can deposit energy where the decay occurs. It sets getEdep() and calls
-		// userScoring(), which only reaches ausgab() if the decay is outside of the geometry. top_p is still
-		// the last particle of the previous shower then, so clear its region to have ausgab() ignore the call
-		setEdep(0);
-		top_p.ir = -1;
+		// egs_radionuclide_source can deposit energy where the decay occurs, collect it in source_edep
+		source_edep = 0;
+		collect_source_edep = true;
 		current_case = source->getNextParticle(rndm,p.q,p.latch,p.E,p.wt,p.x,p.u);
+		collect_source_edep = false;
 		ireg = geometry->isWhere(p.x);
 		decayReg = ireg;
 		if (ireg < 0) {
@@ -391,33 +445,53 @@ int egs_mird::simulateSingleShower() {
 		return err;
 	}
 	
-	// if getEdep() is non-zero, then egs_radionuclide_source has invoked userScoring from egs_application
-	// so we score the same here for our 3ddose array, in the region of the decay. This has to come after
+	// Score the energy that the source deposited, in the region of the decay. This has to come after
 	// startNewShower(), which starts the new history in the 3ddose array
 	int ir = decayReg-offset;
-	EGS_Float localEdep = getEdep();
-	if (decayReg > -1 && ir > -1 && nreg > ir && localEdep > 0) {
-		if (p.wt) // egs_radionuclide_source sets weight to 0 if there is no particle to transport
-			localEdep *= p.wt;
-		if (score_tlen) { // Normalize to dose to match track length, there is no dose in vacuum
-			int med = doseg->medium(ir);
-			localEdep = med < 0 ? 0 : localEdep/(the_media->rho[med]*doseg->getRelativeRho(ir)*doseg->getVolume(ir));
+	if (decayReg > -1 && ir > -1 && nreg > ir && source_edep > 0) {
+		EGS_Float localEdep = source_edep*source_edep_wt;
+		if (score_tlen) { // Normalize to dose to match track length
+			EGS_Float mass = getRho(ir)*doseg->getVolume(ir);
+			localEdep = mass > 0 ? localEdep/mass : 0; // no dose in vacuum
 		}
 		score->score(ir, localEdep);
 	}
+	scoreSourceEnergy(decayReg, p.x); // the same for the ausgab objects
 
-	ireg = doseg->isWhere(p.x); // ireg now holds scoring geometry local region
+	ireg = p.ir-offset; // ireg now holds scoring geometry local region
+	if (ireg >= nreg)
+		ireg = -1;
 	
-	if (score_tlen && p.q) { // Tracklength scoring and a non-photon
+	bool annihilation = false;
+	// Tracklength scoring and a non-photon. It deposits its energy where it starts, also if this is outside of the
+	// scoring geometry or in vacuum, i.e. charged particles don't enter the scoring geometry from outside
+	if (score_tlen && p.q) {
 		EGS_Float aux = p.E;
-		if (ireg >= 0 && ireg < nreg && aux > 0) { // Score it
+		if (ireg >= 0 && aux > 0) { // Score it
 			aux *= p.wt; // Scale by particle weight
-			EGS_Float norm2 = the_media->rho[doseg->medium(ireg)]*doseg->getRelativeRho(ireg);
-			norm2 *= doseg->getVolume(ireg);
-			aux /= norm2; // Normalize to dose to match track length
-			score->score(ireg,aux);
+			EGS_Float norm2 = getRho(ireg)*doseg->getVolume(ireg);
+			if (norm2 > 0) { // no dose in vacuum
+				aux /= norm2; // Normalize to dose to match track length
+				score->score(ireg,aux);
+			}
 		}
-		discard++; // flag a discard
+		if (p.q > 0 && p.wt) { // A positron stops here, continue with the first of its two annihilation photons
+			for (int i = 0; i < the_media->nmed; i++) {
+				if (the_thresh->up[i] < the_useful->rm) {
+					egsFatal("simulateSingleShower(): UP is %g MeV in medium %d, positrons need at least %g MeV for their annihilation photons\n",
+							 the_thresh->up[i], i, the_useful->rm);
+				}
+			}
+			annihilation = true;
+			p.q = 0;
+			p.E = the_useful->rm;
+			EGS_Float cphi, sphi, cost = 2*rndm->getUniform()-1, sint = sqrt(1-cost*cost);
+			rndm->getAzimuth(cphi,sphi);
+			p.u = EGS_Vector(sint*cphi, sint*sphi, cost);
+		}
+		else {
+			discard++; // flag a discard
+		}
 	}
 	
 	if (regWeight_RR && !discard) { // If RR and particle not discarded
@@ -438,6 +512,14 @@ int egs_mird::simulateSingleShower() {
 	err = shower();
 	if (err) {
 		return err;
+	}
+	
+	if (annihilation) { // The second photon goes in the opposite direction
+		p.u = p.u*(-1);
+		err = shower();
+		if (err) {
+			return err;
+		}
 	}
 	
 	return finishShower();
@@ -497,7 +579,7 @@ int egs_mird::output_3ddose() {
 					ir = i+j*nx+k*nxy;
 					score->currentResult(ir,r,dr);
 					if (!score_tlen) {
-						norm2 = the_media->rho[doseg->medium(ir)]*doseg->getRelativeRho(ir);
+						norm2 = getRho(ir);
 						norm2 *= (doseg->getBound(0,i+1)-doseg->getBound(0,i));
 						norm2 *= (doseg->getBound(1,j+1)-doseg->getBound(1,j));
 						norm2 *= (doseg->getBound(2,k+1)-doseg->getBound(2,k));
@@ -505,7 +587,7 @@ int egs_mird::output_3ddose() {
 					else {
 						norm2 = 1;
 					}
-					out << double(r*norm/norm2) << " ";
+					out << double(norm2>0?r*norm/norm2:0) << " "; // no dose in vacuum
 				}
         out << "\n";
 		
@@ -516,7 +598,7 @@ int egs_mird::output_3ddose() {
 				for (int i = 0; i < nx; i++) {
 					ir = i+j*nx+k*nxy;
 					score->currentResult(ir,r,dr);
-					out << double(r==0?1.0:dr/r) << " ";
+					out << double(r==0||doseg->medium(ir)<0?1.0:dr/r) << " ";
 				}
         out << "\n";
         out.close();
@@ -578,7 +660,7 @@ int egs_mird::output_b3ddose() {
 					ir = i+j*nx+k*nxy;
 					score->currentResult(ir,r,dr);
 					if (!score_tlen) {
-						norm2 = the_media->rho[doseg->medium(ir)]*doseg->getRelativeRho(ir);
+						norm2 = getRho(ir);
 						norm2 *= (doseg->getBound(0,i+1)-doseg->getBound(0,i));
 						norm2 *= (doseg->getBound(1,j+1)-doseg->getBound(1,j));
 						norm2 *= (doseg->getBound(2,k+1)-doseg->getBound(2,k));
@@ -586,7 +668,7 @@ int egs_mird::output_b3ddose() {
 					else {
 						norm2 = 1; 
 					}
-					bound = r*norm/norm2;
+					bound = norm2>0?r*norm/norm2:0; // no dose in vacuum
 					out.write(buffer,nb); 
 				}
 		
@@ -596,7 +678,7 @@ int egs_mird::output_b3ddose() {
 				for (int i = 0; i < nx; i++) {
 					ir = i+j*nx+k*nxy;
 					score->currentResult(ir,r,dr);
-					bound = r==0?1.0:dr/r;
+					bound = r==0||doseg->medium(ir)<0?1.0:dr/r;
 					out.write(buffer,nb); 
 				}
 		
