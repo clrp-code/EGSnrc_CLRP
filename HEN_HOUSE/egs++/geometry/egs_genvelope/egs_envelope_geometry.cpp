@@ -217,6 +217,10 @@ EGS_FastEnvelope::EGS_FastEnvelope(EGS_BaseGeometry *G,
                 ++iaux[k];
                 ++nlist;
             }
+            else {
+                egsWarning("EGS_FastEnvelope: the geometry %s is not inscribed in region %d. The base geometry %s has the regions 0 to %d\n",
+                           geometries[j]->getName().c_str(), k, g->getName().c_str(), nbase-1);
+            }
         }
     }
     n_start = new int [nbase+1];

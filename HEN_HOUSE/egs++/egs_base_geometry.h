@@ -783,10 +783,10 @@ public:
 
         The default implementation reports no placements, so an empty
         result does not tell a geometry without children from a composite
-        geometry that does not report them: an N-dimensional geometry,
-        EGS_FastEnvelope, or a geometry from another library that does not
-        implement this function. Query after construction, while the
-        parent and its children are alive.
+        geometry that does not report them: an N-dimensional geometry, or a
+        geometry from another library that does not implement this function.
+        Query after construction, while the parent and its children are
+        alive.
     */
     virtual vector<RegionPlacement> getRegionPlacements() const {
         return {};

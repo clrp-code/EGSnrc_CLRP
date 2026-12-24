@@ -66,6 +66,7 @@
 #include "egs_base_geometry.h"
 #include "egs_functions.h"
 
+#include<algorithm>
 #include<vector>
 using std::vector;
 
@@ -1091,6 +1092,20 @@ public:
         int jg = inscribedIndex(ireg);
         return geometries[jg]->getBScaling(ireg - regionStart(jg));
     };
+
+    vector<RegionPlacement> getRegionPlacements() const override {
+        vector<RegionPlacement> result;
+        result.reserve(n_in + 1);
+        result.push_back({g, 0});
+        for (int i=0; i<n_in; ++i) {
+            // particles never enter a geometry that is in no region of g
+            const int *end = glist + n_start[nbase];
+            if (std::find((const int *)glist, end, i) != end) {
+                result.push_back({geometries[i], regionStart(i)});
+            }
+        }
+        return result;
+    }
 
     virtual int getGlobalRegionOffset(const string geomName);
     virtual void getLabelRegions(const string &str, vector<int> &regs, bool sanitize=true);

@@ -122,6 +122,15 @@
         inscribe in regions = plate 0
     :stop geometry:
 
+    # the ball has only region 0
+    :start geometry:
+        library = egs_genvelope
+        name = misplaced
+        base geometry = ball
+        inscribe in regions = small 1
+        inscribe in regions = shells 0 1
+    :stop geometry:
+
     :start geometry:
         library = egs_gtransformed
         name = copy

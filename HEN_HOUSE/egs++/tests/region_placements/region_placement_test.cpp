@@ -157,6 +157,10 @@ int main() {
     placements("compact_cd", {{"small", 0}, {"shells", 2}, {"small", 4}});
     placements("envelope", {{"ball", 0}, {"small", 1}, {"shells", 3}});
     placements("compact_envelope", {{"ball", 0}, {"small", 1}, {"shells", 2}});
+    placements("fast_envelope", {{"ball", 0}, {"small", 1}, {"shells", 3}});
+    placements("compact_fast_envelope", {{"ball", 0}, {"small", 1}, {"shells", 2}});
+    placements("fast_plate_envelope", {{"slabs", 0}, {"small", 4}, {"shells", 5}, {"plate", 7}});
+    placements("misplaced", {{"ball", 0}, {"shells", 3}});
     placements("nested", {{"ball", 0}, {"compact_cd", 1}});
     placements("copy", {{"shells", 0}});
     placements("stack", {{"small", 0}, {"shells", 2}});
