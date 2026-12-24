@@ -162,13 +162,11 @@ int egs_mird::initScoring() {
 		}
 		string gName;
 		if (options->getInput("scoring geometry",gName)) {
-			egsWarning("initScoring(): did not find 'scoring geometry' input\n");
+			egsFatal("initScoring(): did not find 'scoring geometry' input\n");
 		}
 		doseg = EGS_BaseGeometry::getGeometry(gName);
 		if (!doseg) {
-			egsWarning("createGeometry(gtransformed): no geometry named %s"
-					   " is defined\n",gName.c_str());
-			return 0;
+			egsFatal("initScoring(): no geometry named %s is defined\n", gName.c_str());
 		}
 		
 		// Check primary geometry for being type XYZ
