@@ -49,11 +49,9 @@ extern "C" {
     EGS_BOX_SHAPE_EXPORT string getExample() {
         string example {
             R"(
-        :start shape:
+        #:start shape:
             library = egs_box_shape
-            radius = the circle radius
-            midpoint = Ox, Oy (optional)
-            inner radius = the inner radius (optional)
+            box size = the side length, or the x, y and z side lengths
         :stop shape:
 )"};
         return example;
