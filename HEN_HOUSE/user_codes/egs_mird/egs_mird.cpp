@@ -89,16 +89,14 @@ class APP_EXPORT egs_mird : public EGS_AdvancedApplication {
 public:
     // Constructor
     egs_mird(int argc, char **argv) :
-        EGS_AdvancedApplication(argc,argv), score(0), nreg(0), binDose(false), scaling(1.0),
+        EGS_AdvancedApplication(argc,argv), score(0), doseg(0), nreg(0), regWeight_wgt(0),
+		binDose(false), scaling(1.0),
 		fileName(""), type("") {};
 
     // Destructor
     ~egs_mird() {
         if (score) {
             delete score;
-        }
-        if (doseg) {
-            delete doseg;
         }
 		for (int i = 0; i < muenDat.size(); i++)
 			delete muenDat[i];
@@ -150,7 +148,7 @@ int egs_mird::initScoring() {
 		// Get scoring type and get output file name
 		if (!options->getInput("type",type)) {
 			if (type != "3ddose" && type != "b3ddose")
-				egsFatal("initScoring(): %s does not name a valid type\n", type);
+				egsFatal("initScoring(): %s does not name a valid type\n", type.c_str());
 		}
 		else {
 			egsWarning("initScoring(): did not find 'type' input, assuming 3ddose output preferred\n");
@@ -511,7 +509,7 @@ int egs_mird::output_3ddose() {
 		return 1;
     }
     else {
-        egsFatal("\noutput_3ddose(): Failed to open file %s for writing.\n", fileName);
+        egsFatal("\noutput_3ddose(): Failed to open file %s for writing.\n", fileName.c_str());
 		return 0;
     }
 }
@@ -592,7 +590,7 @@ int egs_mird::output_b3ddose() {
 		return 1;
     }
     else {
-        egsFatal("\noutput_b3ddose(): Failed to open file %s for writing.\n", fileName);
+        egsFatal("\noutput_b3ddose(): Failed to open file %s for writing.\n", fileName.c_str());
 		return 0;
     }	
 }
