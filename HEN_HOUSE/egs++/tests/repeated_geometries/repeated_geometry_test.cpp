@@ -23,9 +23,11 @@
 
 #include "egs_base_geometry.h"
 #include "egs_input.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <random>
+#include <vector>
 
 using namespace std;
 
@@ -97,6 +99,105 @@ static void nearest(const string &name, const EGS_Vector &center, double half) {
     check(points > 900 && !too_long, name + " hownear");
 }
 
+// The copies of a hexagonal lattice of the geometry shells are close-packed:
+// each has 12 neighbors at the distance a. At the center of a copy, hownear is
+// the radius of the inner shell, 0.2.
+static void neighbors(const string &name, double a) {
+    EGS_BaseGeometry *g = geometry(name);
+    double row = a*sqrt(3.)/2, layer = a*sqrt(2./3), hollow = a/sqrt(3.);
+    int wrong = 0;
+    for (int side : {1, -1}) {
+        // the copy at the origin, and one in the next layer
+        EGS_Vector center = side > 0 ? EGS_Vector(0, 0, 0) : EGS_Vector(0, hollow, layer);
+        const EGS_Vector offsets[12] = {
+            EGS_Vector(a, 0, 0), EGS_Vector(-a, 0, 0),
+            EGS_Vector(a/2, row, 0), EGS_Vector(-a/2, row, 0),
+            EGS_Vector(a/2, -row, 0), EGS_Vector(-a/2, -row, 0),
+            EGS_Vector(0, side*hollow, layer), EGS_Vector(0, side*hollow, -layer),
+            EGS_Vector(a/2, -side*hollow/2, layer), EGS_Vector(-a/2, -side*hollow/2, layer),
+            EGS_Vector(a/2, -side*hollow/2, -layer), EGS_Vector(-a/2, -side*hollow/2, -layer)
+        };
+        for (const EGS_Vector &offset : offsets) {
+            EGS_Vector x = center + offset;
+            int region = g->isWhere(x);
+            if (region != g->isWhere(EGS_Vector(0, 0, 0)) || fabs(g->hownear(region, x) - 0.2) > 1e-6) {
+                ++wrong;
+            }
+        }
+    }
+    cout << name << ": " << wrong << " of 24 neighbors missing" << endl;
+    check(!wrong, name + " neighbors");
+}
+
+// Spheres that touch their neighbors fill pi/(3 sqrt(2)) = 74.05% of the space
+// if they are close-packed, and less in any other arrangement. The positions
+// repeat after a, sqrt(3) a and two layers.
+static void packing(const string &name, double a) {
+    EGS_BaseGeometry *g = geometry(name);
+    mt19937 rndm(1);
+    uniform_real_distribution<double> uniform(0, 1);
+    const int points = 1000000;
+    int in_copy = 0;
+    for (int i=0; i<points; ++i) {
+        double px = uniform(rndm), py = uniform(rndm), pz = uniform(rndm);
+        in_copy += g->isWhere(EGS_Vector(px, py*sqrt(3.), pz*2*sqrt(2./3))*a) > 0;
+    }
+    double fraction = double(in_copy)/points;
+    cout << name << ": the copies fill " << 100*fraction << "% of the space" << endl;
+    check(fabs(fraction - M_PI/(3*sqrt(2.))) < 0.002, name + " packing");
+}
+
+// Follow rays through a hexagonal lattice of spheres with the radius r, in a
+// box around the origin, to the edge of the box. The length inside the copies
+// must be that of the chords through close-packed spheres: it is not if howfar
+// misses a copy.
+static void rays(const string &name, double a, double r, double half) {
+    EGS_BaseGeometry *g = geometry(name);
+    vector<EGS_Vector> centers;
+    int n = int(half/a) + 3;
+    for (int k=-2*n; k<=2*n; ++k) {
+        for (int j=-2*n; j<=2*n; ++j) {
+            for (int i=-n; i<=n; ++i) {
+                centers.push_back(EGS_Vector(i + 0.5*(j&1), j*sqrt(3.)/2 + (k&1)/sqrt(3.), k*sqrt(2./3))*a);
+            }
+        }
+    }
+    mt19937 rndm(1);
+    uniform_real_distribution<double> uniform(-1, 1);
+    const int number = 2000;
+    int wrong = 0;
+    for (int i=0; i<number; ++i) {
+        double px = uniform(rndm), py = uniform(rndm), pz = uniform(rndm);
+        double w = uniform(rndm), phi = M_PI*uniform(rndm), s = sqrt(1 - w*w);
+        EGS_Vector x(px*half, py*half, pz*half), u(s*cos(phi), s*sin(phi), w);
+        double edge = min(min((half - fabs(x.x)*(x.x*u.x > 0 ? 1 : -1))/fabs(u.x),
+                              (half - fabs(x.y)*(x.y*u.y > 0 ? 1 : -1))/fabs(u.y)),
+                          (half - fabs(x.z)*(x.z*u.z > 0 ? 1 : -1))/fabs(u.z));
+        double chords = 0;
+        for (const EGS_Vector &center : centers) {
+            EGS_Vector d = x - center;
+            double b = d*u, square = b*b - d.length2() + r*r;
+            if (square > 0) {
+                chords += max(0., min(edge, sqrt(square) - b) - max(0., -sqrt(square) - b));
+            }
+        }
+        double length = 0;
+        int region = g->isWhere(x);
+        for (int step=0; region >= 0 && step < 1000; ++step) {
+            EGS_Float t = 1e30;
+            int next = g->howfar(region, x, u, t);
+            length += region > 0 ? t : 0;
+            x += u*t;
+            region = next;
+        }
+        if (region >= 0 || fabs(length - chords) > 1e-6) {
+            ++wrong;
+        }
+    }
+    cout << name << ": wrong length in the copies for " << wrong << " of " << number << " rays" << endl;
+    check(!wrong, name + " rays");
+}
+
 // Densities from a file are read by finishInitialization. The voxels have the
 // regions first and first+1. Their density relative to the medium is not known
 // here, because the densities of the media are not, but it changes from 1.
@@ -165,6 +266,11 @@ int main() {
     nearest("cubic", EGS_Vector(0, 0, 0), 3);
     nearest("hexagonal", EGS_Vector(0, 0, 0), 3);
     nearest("hexagonal_off_center", EGS_Vector(0, 0, 0), 3);
+    nearest("hexagonal_touching", EGS_Vector(0, 0, 0), 3);
+
+    neighbors("hexagonal", 1);
+    packing("hexagonal_touching", 1);
+    rays("hexagonal", 1, 0.4, 3);
 
     cout << "Repeated geometry failures: " << failures << endl;
     return failures ? 1 : 0;
