@@ -176,7 +176,7 @@ extern "C" {
         library = egs_fano_source
         name = my_fano_source
         :start shape:
-            type = box
+            library = egs_box_shape
             box size = 1 2 3
             :start media input:
                 media = water
