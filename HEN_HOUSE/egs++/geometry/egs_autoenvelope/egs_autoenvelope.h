@@ -555,6 +555,8 @@ private:
 
     bool getHasRhoScaling();
 
+    bool rho_scaling_known; //!< has_rho_scaling is final: set by finishInitialization()
+
 };
 
 /*! \brief This geometry type allows you to activate and deactivate inscribed geometries in custom egspp user codes.

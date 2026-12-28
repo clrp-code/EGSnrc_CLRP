@@ -77,7 +77,8 @@ static bool EGS_AENVELOPE_LOCAL inputSet = false;
 
 EGS_AEnvelope::EGS_AEnvelope(EGS_BaseGeometry *base_geom,
                              const vector<AEnvelopeAux> inscribed, const string &Name, bool debug, string output_vc_file) :
-    EGS_BaseGeometry(Name), base_geom(base_geom), debug_info(debug), output_vc(output_vc_file) {
+    EGS_BaseGeometry(Name), base_geom(base_geom), debug_info(debug), output_vc(output_vc_file),
+    rho_scaling_known(false) {
 
     bool volcor_available = allowedBaseGeomType(base_geom->getType());
     bool volcor_requested = inscribed.size() > 0 && inscribed[0].vcopts->mode == CORRECT_VOLUME;
@@ -648,7 +649,7 @@ void EGS_AEnvelope::containsDynamic(bool &hasdynamic) {
 };
 
 bool EGS_AEnvelope::hasRhoScaling() {
-    if (has_rho_scaling) {
+    if (has_rho_scaling || rho_scaling_known) {
         return has_rho_scaling;
     }
 
@@ -668,6 +669,14 @@ void EGS_AEnvelope::finishInitialization() {
         inscribed_geoms[j]->finishInitialization();
     }
     base_geom->finishInitialization();
+
+    // The transport asks hasRhoScaling() at every step. Keep the answer, also
+    // when it is no: asking every inscribed geometry each time makes a step
+    // slower with each copy. Not before this point, since densities from an
+    // egsphant file are only read by the calls above.
+    rho_scaling_known = false;
+    has_rho_scaling = hasRhoScaling();
+    rho_scaling_known = true;
 };
 
 
