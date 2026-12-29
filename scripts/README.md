@@ -61,7 +61,10 @@ Check a change against each of them.
    not compile again keeps the old layout of the classes, and can then give
    wrong results without any message. So the makefiles must list every header
    that an object uses. `HEN_HOUSE/egs++/tests/header_dependencies` checks this
-   for egs++, egs_brachy, `egs_app`, `egs_cbct` and `egs_fac`.
+   for egs++, egs_brachy, `egs_app`, `egs_cbct` and `egs_fac`. For the same
+   reason, `sync` does not copy objects and other files that `make` left in the
+   source folder (`EB_BUILD_PRODUCTS` in `lib/sync.sh`): the copies would get
+   the current time.
 7. **A build that succeeds is not a working installation.** `make` finishes
    with compilers that do not go together (on macOS: `gfortran` from one
    version of GCC, `g++` from another), and the program then aborts before
