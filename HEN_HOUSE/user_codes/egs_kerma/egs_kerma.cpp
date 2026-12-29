@@ -488,6 +488,10 @@ public:
                     Lambda = 0;
                     n_ir_sc = 0;
                     inside_cv = false;
+                    // Only valid for the last exit from the scoring volume: if
+                    // kept, the ray tracing never ends for a photon that leaves
+                    // the geometry from inside the scoring volume
+                    re_enters_cv = false;
                 }
                 else {
                     navigating = false;
