@@ -507,7 +507,11 @@ public:
     };
 
     bool hasRhoScaling() override {
-        return has_rho_scaling || g->hasRhoScaling();
+        if (has_rho_scaling || rho_scaling_known) {
+            return has_rho_scaling;
+        }
+
+        return g->hasRhoScaling();
     };
 
     EGS_Float getRelativeRho(int ireg) const {
@@ -526,6 +530,7 @@ public:
 
     void finishInitialization() override {
         g->finishInitialization();
+        keepRhoScaling();
     };
 
     void setRLabels(EGS_Input *input);
