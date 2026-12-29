@@ -47,6 +47,8 @@ link2_libs = egspp egs_mesh
 
 $(make_depend)
 
+$(DSO2)egs_dose_scoring.$(obje): ..$(DSEP)..$(DSEP)geometry$(DSEP)egs_mesh$(DSEP)egs_mesh.h
+
 test:
 	@echo "common_h2: $(common_h2)"
 	@echo "extra_dep: $(extra_dep)"

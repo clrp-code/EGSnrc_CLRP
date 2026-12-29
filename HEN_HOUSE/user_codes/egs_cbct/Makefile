@@ -118,10 +118,10 @@ egs_splitter_$(my_machine).$(obje): egs_splitter.cpp $(egs_splitter_deps)
 
 egs_corrector_$(my_machine).$(obje): egs_corrector.cpp $(egs_corrector_deps)
 
-smooth_$(my_machine).$(obje): smooth.cpp egs_smoothing.h
+smooth_$(my_machine).$(obje): smooth.cpp egs_smoothing.h $(common_h_files1) $(common_h_files2)
 	$(object_rule)
 
-smooth3D_$(my_machine).$(obje): smooth3D.cpp egs_smoothing.h
+smooth3D_$(my_machine).$(obje): smooth3D.cpp egs_smoothing.h $(common_h_files1) $(common_h_files2)
 	$(object_rule)
 
 realclean: clean

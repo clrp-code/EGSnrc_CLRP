@@ -47,7 +47,8 @@ include $(SPEC_DIR)egspp_libs.spec
 
 $(make_depend)
 
-$(DSO2)$(library).$(obje): ndgeom cyls planes
+$(DSO2)$(library).$(obje): ndgeom cyls planes ..$(DSEP)egs_nd_geometry$(DSEP)egs_nd_geometry.h \
+                ..$(DSEP)egs_cylinders$(DSEP)egs_cylinders.h ..$(DSEP)egs_planes$(DSEP)egs_planes.h
 
 $(ABS_DSO)$(libpre)$(library)$(libext): ndgeom cyls planes
 

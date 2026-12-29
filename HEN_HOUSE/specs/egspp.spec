@@ -70,8 +70,11 @@ common_source_deps = egs_base_source.h $(common_shape_deps)
 
 lib_objects = $(addprefix $(DSO2), $(addsuffix .$(obje), $(lib_files)))
 
-common_h = egs_vector.h egs_libconfig.h egs_input.h egs_base_geometry.h \
-           egs_functions.h egs_math.h
+# The headers that every library depends on: all headers of the egs++ folder.
+# They include each other, and an object compiled with an old version of a class
+# does not work with a library compiled with the new one.
+common_h = $(sort egs_vector.h egs_libconfig.h egs_input.h egs_base_geometry.h \
+           egs_functions.h egs_math.h $(notdir $(wildcard $(DSOLIBS)*.h)))
 
 common_h2 = $(addprefix $(DSOLIBS), $(common_h)) $(IEGS2)$(DSEP)egs_config1.h
 

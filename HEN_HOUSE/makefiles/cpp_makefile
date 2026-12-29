@@ -112,6 +112,11 @@ egsnrc_$(my_machine).F: $(CPP_SOURCES)
 	@$(MORTRAN_EXE) -s -i -d $(MORTRAN_DATA) -f $(CPP_SOURCES) -o7 $@ \
            -o8 $(@:.F=.mortlst)
 
+# All objects of the user code, also those of $(extra_user_files), are compiled
+# again when a header of egs++ or of the user code changes.
+$(sort $(user_objects) $(user_lib_objects)): array_sizes.h $(wildcard *.h) \
+	$(common_h_files1) $(common_h_files2) $(common_h_files3)
+
 $(user_objects):
 	$(object_rule)
 

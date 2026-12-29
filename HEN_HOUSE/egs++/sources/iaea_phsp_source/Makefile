@@ -47,3 +47,5 @@ INC2 = -I$(IEGS2) -I..$(DSEP).. -I$(HEN_HOUSE)iaea_phsp
 link2_libs = egspp iaea_phsp
 
 $(make_depend)
+
+$(DSO2)iaea_phsp_source.$(obje): $(HEN_HOUSE)iaea_phsp$(DSEP)iaea_phsp.h $(HEN_HOUSE)iaea_phsp$(DSEP)iaea_config.h

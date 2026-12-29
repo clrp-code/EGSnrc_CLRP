@@ -94,18 +94,32 @@ target = $(USER_BINDIR)$(USER_CODE)$(EXE)
 # The other target (the application DSO or DLL)
 lib_target = $(USER_BINDIR)$(libpre)$(USER_CODE)$(libext)
 
+# The source file of an object: the first of its prerequisites that is one
+# (headers can come before it).
+object_source = $(or $(firstword $(filter %.cpp %.cxx %.cc %.C %.c,$^)),$<)
+
 # A standard rule for compiling C++ files
-object_rule = $(CXX) $(INCL) $(DEF1) $(DEF_USER) $(opt) -c $(COUT)$@ $<
-object_lib_rule = $(CXX) $(INCL) $(DEF1) $(DEF_USER) -DBUILD_APP_LIB $(opt) -c $(COUT)$@ $<
+object_rule = $(CXX) $(INCL) $(DEF1) $(DEF_USER) $(opt) -c $(COUT)$@ $(object_source)
+object_lib_rule = $(CXX) $(INCL) $(DEF1) $(DEF_USER) -DBUILD_APP_LIB $(opt) -c $(COUT)$@ $(object_source)
 
 # Files that a lot of stuff depends upon
 common_h_files1 = $(EGS_INTERFACE)egs_interface2.h $(HEN_HOUSE)lib$(DSEP)$(my_machine)$(DSEP)egs_config1.h $(ABS_EGSPP)egs_libconfig.h
 
-common_h_files2 = $(ABS_EGSPP)egs_libconfig.h \
+# All headers of the egs++ folder. They include each other, and an object compiled
+# with an old version of a class does not work with a library compiled with the
+# new one.
+common_h_files2 = $(sort $(ABS_EGSPP)egs_libconfig.h \
                   $(ABS_EGSPP)egs_base_geometry.h $(ABS_EGSPP)egs_vector.h \
                   $(ABS_EGSPP)egs_math.h $(ABS_EGSPP)egs_functions.h \
                   $(ABS_EGSPP)egs_base_source.h $(ABS_EGSPP)egs_input.h \
-                  $(ABS_EGSPP)egs_object_factory.h
+                  $(ABS_EGSPP)egs_object_factory.h $(wildcard $(ABS_EGSPP)*.h))
+
+# The headers of the libraries that a user code can use
+common_h_files3 = $(wildcard $(ABS_EGSPP)geometry$(DSEP)*$(DSEP)*.h \
+                  $(ABS_EGSPP)sources$(DSEP)*$(DSEP)*.h \
+                  $(ABS_EGSPP)shapes$(DSEP)*$(DSEP)*.h \
+                  $(ABS_EGSPP)ausgab_objects$(DSEP)*$(DSEP)*.h \
+                  $(HEN_HOUSE)iaea_phsp$(DSEP)*.h)
 
 # Dependencies
 dep_simple_application = $(ABS_EGSPP)egs_simple_application.cpp \

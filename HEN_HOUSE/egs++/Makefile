@@ -177,6 +177,10 @@ $(DSO1)egs_fortran_geometry.$(obje): egs_fortran_geometry.cpp egs_fortran_geomet
 
 #----------------------------------------------------------------------------------------------
 
+# Each object depends on all headers of this folder: they include each other, and
+# an object compiled with an old version of a class does not work with the others.
+$(egspp_objects) $(estar_objects) $(DSO1)egspp.$(obje) $(DSO1)gtest$(EXE): $(config1h) $(wildcard *.h)
+
 $(egspp_objects):
 	$(obj_rule1)
 
@@ -240,6 +244,12 @@ realclean:
 			  $(estar_objects) $(DSO1)test.exe
 	$(REMOVE) $(DSO1)egs_envelope_geometry.$(obje) $(DSO1)egs_stack_geometry.$(obje) $(DSO1)egs_union_geometry.$(obje) $(DSO1)egs_angular_spread_source.$(obje)
 
+# The IAEA phase space library has its own folder, next to egs++
+iaea_phsp_source egs_phsp_scoring: iaea_phsp
+
+iaea_phsp:
+	cd ..$(DSEP)iaea_phsp && $(MAKE)
+
 # Inter-library ordering constraints for parallel builds (make -j)
 egs_nd_geometry: egs_planes
 egs_autoenvelope: egs_gtransformed egs_nd_geometry
@@ -249,4 +259,4 @@ egs_rz: egs_planes egs_cylinders egs_nd_geometry
 egs_dose_scoring: egs_mesh
 egs_internal_source: egs_glib egs_nd_geometry
 
-.PHONY: libs $(all_libs) clean realclean
+.PHONY: libs $(all_libs) iaea_phsp clean realclean
