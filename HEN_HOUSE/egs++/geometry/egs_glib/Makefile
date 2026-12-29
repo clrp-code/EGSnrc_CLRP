@@ -59,7 +59,8 @@ include $(SPEC_DIR)egspp_libs.spec
 $(make_depend)
 
 
-$(DSO2)$(library).$(obje): ndgeom
+$(DSO2)$(library).$(obje): ndgeom ..$(DSEP)egs_nd_geometry$(DSEP)egs_nd_geometry.h \
+                ..$(DSEP)egs_planes$(DSEP)egs_planes.h ..$(DSEP)egs_autoenvelope$(DSEP)gzstream.h
 
 $(ABS_DSO)$(libpre)$(library)$(libext): ndgeom
 

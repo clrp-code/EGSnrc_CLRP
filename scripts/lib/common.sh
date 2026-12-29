@@ -663,4 +663,8 @@ note_rebuild_other_codes() {
     log "egs++ and egs_brachy were rebuilt. Other user codes you built yourself"
     log "(in ${EGS_HOME_RESOLVED:-EGS_HOME}) still use the old libraries: run 'make' in each"
     log "one you use."
+    local bin="${HEN_HOUSE%/}/bin/${MY_MACHINE:-}"
+    if [[ -n "${MY_MACHINE:-}" ]] && [[ -e "$bin/egs_view" || -e "$bin/egs_view.app" ]]; then
+        log "The same goes for egs_view: run 'make' in ${HEN_HOUSE%/}/egs++/view."
+    fi
 }

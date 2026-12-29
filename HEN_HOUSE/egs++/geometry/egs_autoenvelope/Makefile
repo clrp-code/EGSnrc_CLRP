@@ -69,8 +69,10 @@ include $(SPEC_DIR)egspp_libs.spec
 $(make_depend)
 
 
-$(DSO2)autoenvelope.$(obje): volcor.h $(GZSTREAM_H) \
+$(DSO2)egs_autoenvelope.$(obje): volcor.h $(SOBOL_H) $(GZSTREAM_H) \
                           ..$(DSEP)egs_gtransformed$(DSEP)egs_gtransformed.h
+
+$(DSO2)egs_sobol.$(obje): sobol.h
 
 $(ABS_DSO)$(libpre)egs_autoenvelope$(libext): volcor.h $(GZSTREAM_H) \
 						..$(DSEP)egs_gtransformed$(DSEP)egs_gtransformed.h
@@ -78,7 +80,7 @@ $(ABS_DSO)$(libpre)egs_autoenvelope$(libext): volcor.h $(GZSTREAM_H) \
 clean:
 	$(REMOVE) $(ABS_DSO)$(libpre)egs_autoenvelope$(libext) $(ABS_DSO)$(libpre)egs_sobol$(libext) $(ABS_DSO)$(libpre)sobol$(libext) \
 		$(ABS_DSO)$(libpre)gzstream$(libext) $(ABS_DSO)$(libpre)gzstream$(libext)
-	$(REMOVE) $(DSO2)autoenvelope.$(obje) $(DSO2)sobol.$(obje) $(DSO2)egs_sobol.$(obje) \
+	$(REMOVE) $(DSO2)egs_autoenvelope.$(obje) $(DSO2)sobol.$(obje) $(DSO2)egs_sobol.$(obje) \
 		$(DSO2)gzstream.$(obje) $(DSO2)gzstream.$(obje) \
 
 touchup:

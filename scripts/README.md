@@ -56,7 +56,13 @@ Check a change against each of them.
    must be recoverable by running the same command again.
 5. **`--dry-run` changes nothing.** No directory, no download, no marker
    removed.
-6. **A build that succeeds is not a working installation.** `make` finishes
+6. **`make` decides what is compiled again.** `update` and `sync` call plain
+   `make`, also when headers of egs++ have changed. An object that `make` does
+   not compile again keeps the old layout of the classes, and can then give
+   wrong results without any message. So the makefiles must list every header
+   that an object uses. `HEN_HOUSE/egs++/tests/header_dependencies` checks this
+   for egs++, egs_brachy, `egs_app`, `egs_cbct` and `egs_fac`.
+7. **A build that succeeds is not a working installation.** `make` finishes
    with compilers that do not go together (on macOS: `gfortran` from one
    version of GCC, `g++` from another), and the program then aborts before
    it prints anything. After every build, `check_egs_brachy_starts` runs
@@ -77,7 +83,7 @@ Check a change against each of them.
 
 | File | Where | Meaning |
 |---|---|---|
-| `.eb-setup-unpacking` | install tree | Install marker: present from the start of unpacking until `configure` has succeeded, and put back when the built egs_brachy cannot start (rule 6). Only a tree with it may be unpacked into again. `configure` writes its config before its last steps, so a config alone does not mean it finished. A completed `update` or `sync` removes a leftover marker. |
+| `.eb-setup-unpacking` | install tree | Install marker: present from the start of unpacking until `configure` has succeeded, and put back when the built egs_brachy cannot start (rule 7). Only a tree with it may be unpacked into again. `configure` writes its config before its last steps, so a config alone does not mean it finished. A completed `update` or `sync` removes a leftover marker. |
 | `.eb-setup-release-files` | install tree, and shipped in the release tarball | The files of the installed release. A tarball update moves files on the old list that the new release lacks to `.eb-setup/removed-DATE-TIME/`, before it copies the new files. |
 | `.eb-setup/update-incomplete` | install tree | A tarball update started and its builds have not succeeded. Makes the next `update` continue instead of saying "already at release". |
 | `.eb-setup/install-root` | bootstrap installer | The tree this installer installed. |

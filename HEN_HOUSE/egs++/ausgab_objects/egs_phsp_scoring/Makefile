@@ -48,6 +48,8 @@ link2_libs = egspp iaea_phsp
 
 $(make_depend)
 
+$(DSO2)egs_phsp_scoring.$(obje): $(HEN_HOUSE)iaea_phsp$(DSEP)iaea_phsp.h $(HEN_HOUSE)iaea_phsp$(DSEP)iaea_config.h
+
 test:
 	@echo "common_h2: $(common_h2)"
 	@echo "extra_dep: $(extra_dep)"

@@ -36,7 +36,8 @@ DEFS = $(DEF1) -DBUILD_RADIONUCLIDE_SOURCE_DLL
 
 library = egs_radionuclide_source
 lib_files = egs_radionuclide_source
-my_deps = $(common_source_deps)
+# egs_radionuclide_source.h includes the source file egs_ensdf.cpp
+my_deps = $(common_source_deps) egs_ensdf.cpp
 extra_dep = $(addprefix $(DSOLIBS), $(my_deps))
 
 include $(SPEC_DIR)egspp_libs.spec
