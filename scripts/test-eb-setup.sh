@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Regression checks for eb-setup.sh — run before pushing changes to it.
 # Works on throw-away trees under a temporary directory; needs no installation.
-set -euo pipefail
+# No pipefail: grep -q stops at its first match, and "echo ... | grep -q" would then
+# fail now and then, because echo writes to a closed pipe.
+set -eu
 
 # the tests must not depend on the EGSnrc set up in the calling shell
 unset EGS_CONFIG EGS_HOME HEN_HOUSE
