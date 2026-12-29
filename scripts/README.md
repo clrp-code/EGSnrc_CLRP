@@ -60,7 +60,8 @@ Check a change against each of them.
    `make`, also when headers of egs++ have changed. An object that `make` does
    not compile again keeps the old layout of the classes, and can then give
    wrong results without any message. So the makefiles must list every header
-   that an object uses. `HEN_HOUSE/egs++/tests/header_dependencies` checks this.
+   that an object uses. `HEN_HOUSE/egs++/tests/header_dependencies` checks this
+   for egs++, egs_brachy, `egs_app`, `egs_cbct` and `egs_fac`.
 7. **A build that succeeds is not a working installation.** `make` finishes
    with compilers that do not go together (on macOS: `gfortran` from one
    version of GCC, `g++` from another), and the program then aborts before

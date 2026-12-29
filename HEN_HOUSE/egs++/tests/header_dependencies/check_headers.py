@@ -8,9 +8,10 @@ the header for that object. An object that is left out keeps the old layout of
 the classes in the header. It then reads the wrong place in memory, which can
 give wrong results without any message.
 
-This asks the compiler for the headers of each object, and compares them with
-the prerequisites that make has for it. The folders are those of egs++ (this
-includes all its libraries) and of user codes. Nothing is compiled or written.
+This asks the compiler which files of EGSnrc each object is compiled from, and
+compares them with the prerequisites that make has for it. The folders are those
+of egs++ (this includes all its libraries) and of user codes. Nothing is compiled
+or written.
 """
 import collections
 import concurrent.futures
@@ -25,11 +26,14 @@ def ask_make(folder):
     """Compile commands and prerequisites of all objects made in this folder and
     in those where it calls make: {object: (folder, command)}, {object: {file}}"""
     # -B: all targets, -n: only print the commands, -p: print the rules
-    out = subprocess.run([os.environ.get("MAKE", "make"), "-Bnpw"], cwd=folder, text=True,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_environment()).stdout
+    run = subprocess.run([os.environ.get("MAKE", "make"), "-Bnpw"], cwd=folder, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=clean_environment())
+    if run.returncode:
+        # make stopped, so the objects after that point are not in its output
+        sys.exit(f"FAIL {folder}: make stopped with an error\n{run.stderr}")
     commands, prerequisites = {}, collections.defaultdict(set)
     folders = [folder]
-    for line in out.replace("\\\n", " ").splitlines():
+    for line in run.stdout.replace("\\\n", " ").splitlines():
         entering = re.match(r"(?:# )?\S*make\S*: Entering directory [`'\"](.*)['\"]$", line)
         if entering:
             folders.append(entering.group(1))
@@ -55,12 +59,13 @@ def clean_environment():
 
 
 def ask_compiler(folder, command):
-    """The headers of EGSnrc that this command reads"""
+    """The files of EGSnrc that this command reads: headers, but also a source file
+    that another file includes"""
     at = command.index("-o")
     words = [word for word in command[:at] + command[at + 2:] if word != "-c"]
     out = subprocess.run(words + ["-MM"], cwd=folder, check=True, text=True, stdout=subprocess.PIPE).stdout
     files = out.replace("\\\n", " ").split(":", 1)[1].split()
-    return {os.path.realpath(os.path.join(folder, name)) for name in files if name.endswith(".h")}
+    return {os.path.realpath(os.path.join(folder, name)) for name in files}
 
 
 def main():
@@ -72,14 +77,14 @@ def main():
             print(f"FAIL {start}: make has no object to compile here")
             failed += 1
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-            headers = dict(zip(commands, pool.map(lambda c: ask_compiler(*c), commands.values())))
+            files = dict(zip(commands, pool.map(lambda c: ask_compiler(*c), commands.values())))
         for name in sorted(commands):
             checked += 1
-            missing = sorted(os.path.relpath(header, root) for header in headers[name] - prerequisites[name])
+            missing = sorted(os.path.relpath(file, root) for file in files[name] - prerequisites[name])
             if missing:
                 failed += 1
                 print(f"FAIL {os.path.basename(name)} ({os.path.relpath(commands[name][0], root)}): "
-                      f"make does not know {len(missing)} of {len(headers[name])} headers: {' '.join(missing)}")
+                      f"make does not know {len(missing)} of {len(files[name])} files: {' '.join(missing)}")
     print(f"{checked} objects checked, {failed} failed")
     return 1 if failed or not checked else 0
 

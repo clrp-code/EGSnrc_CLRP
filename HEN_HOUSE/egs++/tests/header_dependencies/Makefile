@@ -14,7 +14,8 @@ PYTHON = python3
 all:
 
 check:
-	$(PYTHON) check_headers.py $(HEN_HOUSE)egs++ $(addprefix $(HEN_HOUSE)user_codes$(DSEP), egs_app egs_cbct egs_fac)
+	$(PYTHON) check_headers.py $(HEN_HOUSE)egs++ $(addprefix $(HEN_HOUSE)user_codes$(DSEP), egs_app egs_cbct egs_fac) \
+		$(wildcard $(EGS_HOME)egs_brachy)
 
 clean:
 
