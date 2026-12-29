@@ -247,7 +247,7 @@ realclean:
 # The IAEA phase space library has its own folder, next to egs++
 iaea_phsp_source egs_phsp_scoring: iaea_phsp
 
-iaea_phsp:
+iaea_phsp: $(dso)
 	cd ..$(DSEP)iaea_phsp && $(MAKE)
 
 # Inter-library ordering constraints for parallel builds (make -j)

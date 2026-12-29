@@ -73,8 +73,9 @@ lib_objects = $(addprefix $(DSO2), $(addsuffix .$(obje), $(lib_files)))
 # The headers that every library depends on: all headers of the egs++ folder.
 # They include each other, and an object compiled with an old version of a class
 # does not work with a library compiled with the new one.
+# (wildcard needs forward slashes, also on Windows.)
 common_h = $(sort egs_vector.h egs_libconfig.h egs_input.h egs_base_geometry.h \
-           egs_functions.h egs_math.h $(notdir $(wildcard $(DSOLIBS)*.h)))
+           egs_functions.h egs_math.h $(notdir $(wildcard $(subst \,/,$(DSOLIBS))*.h)))
 
 common_h2 = $(addprefix $(DSOLIBS), $(common_h)) $(IEGS2)$(DSEP)egs_config1.h
 

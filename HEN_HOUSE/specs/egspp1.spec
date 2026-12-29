@@ -94,9 +94,9 @@ target = $(USER_BINDIR)$(USER_CODE)$(EXE)
 # The other target (the application DSO or DLL)
 lib_target = $(USER_BINDIR)$(libpre)$(USER_CODE)$(libext)
 
-# The source file of an object: the first of its prerequisites that is one
-# (headers can come before it).
-object_source = $(or $(firstword $(filter %.cpp %.cxx %.cc %.C %.c,$^)),$<)
+# The source file of an object: the first of its prerequisites that is not a
+# header (headers can come before it).
+object_source = $(firstword $(filter-out %.h,$^))
 
 # A standard rule for compiling C++ files
 object_rule = $(CXX) $(INCL) $(DEF1) $(DEF_USER) $(opt) -c $(COUT)$@ $(object_source)
@@ -107,19 +107,18 @@ common_h_files1 = $(EGS_INTERFACE)egs_interface2.h $(HEN_HOUSE)lib$(DSEP)$(my_ma
 
 # All headers of the egs++ folder. They include each other, and an object compiled
 # with an old version of a class does not work with a library compiled with the
-# new one.
+# new one. (wildcard needs forward slashes, also on Windows.)
+egspp_dir = $(subst \,/,$(ABS_EGSPP))
 common_h_files2 = $(sort $(ABS_EGSPP)egs_libconfig.h \
                   $(ABS_EGSPP)egs_base_geometry.h $(ABS_EGSPP)egs_vector.h \
                   $(ABS_EGSPP)egs_math.h $(ABS_EGSPP)egs_functions.h \
                   $(ABS_EGSPP)egs_base_source.h $(ABS_EGSPP)egs_input.h \
-                  $(ABS_EGSPP)egs_object_factory.h $(wildcard $(ABS_EGSPP)*.h))
+                  $(ABS_EGSPP)egs_object_factory.h $(wildcard $(egspp_dir)*.h))
 
 # The headers of the libraries that a user code can use
-common_h_files3 = $(wildcard $(ABS_EGSPP)geometry$(DSEP)*$(DSEP)*.h \
-                  $(ABS_EGSPP)sources$(DSEP)*$(DSEP)*.h \
-                  $(ABS_EGSPP)shapes$(DSEP)*$(DSEP)*.h \
-                  $(ABS_EGSPP)ausgab_objects$(DSEP)*$(DSEP)*.h \
-                  $(HEN_HOUSE)iaea_phsp$(DSEP)*.h)
+common_h_files3 = $(wildcard $(egspp_dir)geometry/*/*.h $(egspp_dir)sources/*/*.h \
+                  $(egspp_dir)shapes/*/*.h $(egspp_dir)ausgab_objects/*/*.h \
+                  $(subst \,/,$(HEN_HOUSE))iaea_phsp/*.h)
 
 # Dependencies
 dep_simple_application = $(ABS_EGSPP)egs_simple_application.cpp \
