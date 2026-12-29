@@ -9,16 +9,24 @@
 #     is moved to the same backup directory (the list of installed files is kept
 #     in .eb-setup-manifest);
 #   - anything else is left alone.
+# Files that make left in the source folder, because somebody compiled there,
+# are not copied (EB_BUILD_PRODUCTS).
 # Files are compared by content, and replaced files get the current time, so
 # make always rebuilds what changed (a release tarball carries the time of the
 # release, which can be older than the user's last build).
 
 EB_SYNC_MANIFEST=".eb-setup-manifest"
-EB_SYNC_RSYNC_OPTS=(-rlpgoD --checksum --exclude='eb_tests/**/results/')
+# What make leaves in the folder where it runs. A copy of these files would get
+# the current time, and make would take old objects for up-to-date ones.
+EB_BUILD_PRODUCTS=('*.o' '*.obj' '*.mortlst' 'egsnrc_*.F' 'mortjob.mortran' 'build_flags_*.txt')
+EB_SYNC_RSYNC_OPTS=(-rlpgoD --checksum --exclude='eb_tests/**/results/' "${EB_BUILD_PRODUCTS[@]/#/--exclude=}")
 
 # Files shipped by the source tree, relative paths, sorted.
 _sync_source_files() {
-    (cd "$1" && find . \( -type f -o -type l \) ! -path './eb_tests/*/results/*' | sed 's|^\./||' | LC_ALL=C sort)
+    local p
+    local -a built=()
+    for p in "${EB_BUILD_PRODUCTS[@]}"; do built+=('!' -name "$p"); done
+    (cd "$1" && find . \( -type f -o -type l \) ! -path './eb_tests/*/results/*' "${built[@]}" | sed 's|^\./||' | LC_ALL=C sort)
 }
 
 # Files a previous sync installed that the source no longer has and that are

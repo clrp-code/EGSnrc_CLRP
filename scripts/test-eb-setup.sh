@@ -1265,6 +1265,40 @@ else
 fi
 rm -rf "$tmp41"
 
+# 42) sync does not copy what make left in the source folder: the copies would
+#     look newer than the source files. Objects that an earlier sync copied are
+#     moved to the backup directory, and those built in EGS_HOME stay
+tmp42=$(mktemp -d)
+make_fake_tree "$tmp42"
+src42="$tmp42/HEN_HOUSE/user_codes/egs_brachy/egs_brachy"
+dst42="$tmp42/egs_home/egs_brachy"
+mkdir -p "$src42/lib" "$src42/sub" "$dst42"
+echo new > "$src42/a.cpp"; echo F > "$src42/lib/keep.F"; echo flags > "$src42/lib/build_flags.md"
+for f in a_t.o a_t.obj sub/b_t.o egsnrc_t.F egsnrc_t.mortlst mortjob.mortran build_flags_t.txt; do
+    echo source > "$src42/$f"
+done
+echo home > "$dst42/a_t.o"; echo home > "$dst42/build_flags_t.txt"; echo copied > "$dst42/old_t.o"
+echo old_t.o > "$dst42/.eb-setup-manifest"
+out42=$(bash -c '
+    cd "'"$tmp42"'"
+    ./eb-setup.sh sync --yes >/dev/null 2>&1; echo "rc:$?"
+    cd egs_home
+    (cd egs_brachy && echo "files:$(find . -type f | LC_ALL=C sort | tr "\n" " ")")
+    echo "home:$(cat egs_brachy/a_t.o) $(cat egs_brachy/build_flags_t.txt)"
+    echo "backup:$(cd egs_brachy.pre-sync-* && find . -type f | tr "\n" " ")"
+    echo "manifest:$(tr "\n" " " < egs_brachy/.eb-setup-manifest)"
+' 2>&1 || true)
+rm -rf "$tmp42"
+if echo "$out42" | grep -q '^rc:0$' \
+    && echo "$out42" | grep -q '^files:\./\.eb-setup-manifest \./Makefile \./a\.cpp \./a_t\.o \./build_flags_t\.txt \./lib/build_flags\.md \./lib/keep\.F $' \
+    && echo "$out42" | grep -q '^home:home home$' \
+    && echo "$out42" | grep -q '^backup:\./old_t\.o $' \
+    && echo "$out42" | grep -q '^manifest:Makefile a\.cpp lib/build_flags\.md lib/keep\.F $'; then
+    ok 'sync leaves out the files of a build in the source folder'
+else
+    bad "sync after a build in the source folder: $out42"
+fi
+
 echo "---"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 (( fail == 0 ))
