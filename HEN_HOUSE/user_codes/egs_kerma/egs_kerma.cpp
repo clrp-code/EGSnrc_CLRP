@@ -354,10 +354,15 @@ public:
         EGS_Float tstep;
         int inew;
         int imed = -1;
-        EGS_Float gmfp, sigma = 0, cohfac = 1, mu_cv = 0;
+        EGS_Float gmfp, sigma = 0, cohfac = 1;
+        // Attenuation coefficient of the medium at its default density
+        EGS_Float sigma_med = 0;
+        bool has_rho = geometry->hasRhoScaling();
         EGS_Float gle = the_epcont->gle, wt_att = 1, Lambda_to_CV = 0;
-        double Lambda = 0, t_sc_tot = 0;
+        double Lambda = 0;
+        // Path and attenuation coefficient in each scoring region
         double t_sc[2*n_scoring_r[ig]];
+        EGS_Float mu_sc[2*n_scoring_r[ig]];
         int   ir_sc[2*n_scoring_r[ig]];
         int n_ir_sc = 0;
         bool inside_cv  = false, re_enters_cv = false, navigating = true;
@@ -377,13 +382,15 @@ public:
                             cohfac = i_cohe[imed].interpolateFast(gle);
                             gmfp *= cohfac;
                         }
-                        sigma = 1/gmfp;
+                        sigma_med = 1/gmfp;
                     }
                     else {
-                        sigma = 0;
+                        sigma_med = 0;
                         cohfac = 1;
                     }
                 }
+                sigma = has_rho ? sigma_med*geometry->getRelativeRho(ireg) :
+                        sigma_med;
                 tstep = TSTEP_MAX;
                 inew = geometry->howfar(ireg,x,u,tstep,&newmed);
 
@@ -392,12 +399,11 @@ public:
                 if (is_sensitive[ig][ireg]) {   //in cavity, get path through it
                     ir_sc[n_ir_sc]  = ireg;
                     t_sc[n_ir_sc]   = tstep;
-                    t_sc_tot       += tstep;
+                    mu_sc[n_ir_sc]  = sigma;
                     n_ir_sc++;
                     if (!inside_cv) {
                         Lambda_to_CV = Lambda - tstep*sigma;
                         inside_cv = true;
-                        mu_cv = sigma;
                     }
                     Lambda = Lambda - tstep*sigma;
                 }
@@ -426,11 +432,12 @@ public:
                 EGS_Float exp_Lambda_to_CV = exp(-Lambda_to_CV),
                           exp_Lambda = exp_Lambda_to_CV,
                           exp_CV     = 1.0,
-                          exp_Att, edepCV;
+                          exp_Att, exp_Att_tot = 0, edepCV;
                 for (int i = 0; i < n_ir_sc; i++) {
                     edepCV     = emuen_rho*rho_cv[ig];// Data base contains E_muen/rho values
-                    exp_CV     = exp(-mu_cv*t_sc[i]);
-                    exp_Att    = sigma ? exp_Lambda*(1-exp_CV)/mu_cv : 1.0 ;//Attenuation in scoring region
+                    exp_CV     = exp(-mu_sc[i]*t_sc[i]);
+                    exp_Att    = mu_sc[i] ? exp_Lambda*(1-exp_CV)/mu_sc[i] : exp_Lambda*t_sc[i];//Attenuation in scoring region
+                    exp_Att_tot += exp_Att;
                     edepCV     *= exp_Att;// per density, needs division by volume only
                     //--------------------------------------------
                     // score kerma in scoring region
@@ -472,18 +479,19 @@ public:
                 // score total kerma and fluence in CV
                 //--------------------------------------------
                 edepCV     = emuen_rho*rho_cv[ig];// Data base contains E_muen/rho values
-                exp_CV     = exp(-mu_cv*t_sc_tot);
-                exp_Att    = sigma ? exp_Lambda_to_CV*(1-exp_CV)/mu_cv : 1.0;
-                edepCV    *= exp_Att;
+                edepCV    *= exp_Att_tot;
                 kerma->score(ig,wt*edepCV);
                 // Ray-tracing continues
                 if (re_enters_cv) {
                     wt_att *= exp_Lambda;
                     Lambda_to_CV = 0;
                     Lambda = 0;
-                    t_sc_tot = 0;
                     n_ir_sc = 0;
                     inside_cv = false;
+                    // Only valid for the last exit from the scoring volume: if
+                    // kept, the ray tracing never ends for a photon that leaves
+                    // the geometry from inside the scoring volume
+                    re_enters_cv = false;
                 }
                 else {
                     navigating = false;
