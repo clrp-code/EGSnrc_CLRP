@@ -908,7 +908,7 @@ do_checks:
     };
 
     bool hasRhoScaling() override {
-        if (has_rho_scaling) {
+        if (has_rho_scaling || rho_scaling_known) {
             return has_rho_scaling;
         }
 
@@ -931,6 +931,7 @@ do_checks:
             }
         }
         bg->finishInitialization();
+        keepRhoScaling();
     };
 
 

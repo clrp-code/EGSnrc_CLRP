@@ -604,7 +604,7 @@ public:
     };
 
     bool hasRhoScaling() override {
-        if (has_rho_scaling) {
+        if (has_rho_scaling || rho_scaling_known) {
             return has_rho_scaling;
         }
 
@@ -623,6 +623,7 @@ public:
         for (int j=0; j<N; j++) {
             g[j]->finishInitialization();
         }
+        keepRhoScaling();
     };
 
     const string &getType() const {
@@ -1427,6 +1428,7 @@ public:
     string           dens_file;
     int              dens_or_egsphant_or_interfile;
     bool             useEgsphantDensities;
+    bool             egsphantDensitiesRead;
 };
 
 /*! \brief A deformed XYZ-geometry
@@ -1992,7 +1994,11 @@ public:
     };
 
     bool hasRhoScaling() override {
-        return has_rho_scaling || g->hasRhoScaling();
+        if (has_rho_scaling || rho_scaling_known) {
+            return has_rho_scaling;
+        }
+
+        return g->hasRhoScaling();
     };
 
     EGS_Float getRelativeRho(int ireg) const {
@@ -2011,6 +2017,7 @@ public:
 
     void finishInitialization() override {
         g->finishInitialization();
+        keepRhoScaling();
     };
 
     void setXYZLabels(EGS_Input *input) {

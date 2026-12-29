@@ -509,7 +509,7 @@ public:
     };
 
     bool hasRhoScaling() override {
-        if (has_rho_scaling) {
+        if (has_rho_scaling || rho_scaling_known) {
             return has_rho_scaling;
         }
 
@@ -528,6 +528,7 @@ public:
     void finishInitialization() override {
         sub->finishInitialization();
         base->finishInitialization();
+        keepRhoScaling();
     };
 
     // All copies share one block of regions. sub is internal to the lattice, so
@@ -916,7 +917,7 @@ public:
     };
 
     bool hasRhoScaling() override {
-        if (has_rho_scaling) {
+        if (has_rho_scaling || rho_scaling_known) {
             return has_rho_scaling;
         }
 
@@ -935,6 +936,7 @@ public:
     void finishInitialization() override {
         sub->finishInitialization();
         base->finishInitialization();
+        keepRhoScaling();
     };
 
     EGS_Float getRelativeRho(int ireg) const {
