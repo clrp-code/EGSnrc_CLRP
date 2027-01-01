@@ -3082,8 +3082,8 @@ void EGS_ChamberApplication::outputResults() {
                     if (r_Martinov > 0) dr_Martinov = 100*dr_Martinov/r_Martinov;
                     else dr_Martinov = 100; // else give 100% error
  
-                    // normalize to Joule per history
-                    EGS_Float norm_Martinov = 1.60217662e-10*current_case/source->getFluence();
+                    // convert MeV/g to Gy, per history (the mass is below)
+                    EGS_Float norm_Martinov = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence();
  
                     // normalize to Gy per history
                     norm_Martinov /= (*(*masses_Martinov)[i])[j];
