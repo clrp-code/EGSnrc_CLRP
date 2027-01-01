@@ -44,6 +44,7 @@
 #include "egs_interface2.h"
 // We use egsInformation() => need the egs_functions.h header file.
 #include "egs_functions.h"
+#include "egs_constants.h"
 // We use the EGS_Input class
 #include "egs_input.h"
 // To get the maximum source energy
@@ -56,10 +57,6 @@
 #include "egs_interpolator.h"
 // Parallel submission control
 #include "egs_run_control.h"
-
-// Coefficient to convert from Mev to Joules
-#define MEV_TO_J 1.6021773e-13
-#define MEV_TO_GY 1.6021773e-10
 
 // Get XYZ geoms for building 3ddose arrays
 #define EXPLICIT_XYZ
@@ -349,7 +346,7 @@ int egs_mird::addState(istream &data) {
 
 void egs_mird::outputResults() {
     egsInformation("\n\n last case = %lld fluence = %g\n\n", current_case, source->getFluence());
-	EGS_Float norm = MEV_TO_GY*current_case/source->getFluence()*scaling;
+	EGS_Float norm = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence()*scaling;
 	int nx = doseg->getNRegDir(0);
 	int ny = doseg->getNRegDir(1);
 	int nz = doseg->getNRegDir(2);
@@ -391,7 +388,7 @@ void egs_mird::outputResults() {
 }
 
 void egs_mird::getCurrentResult(EGS_Float &sum, EGS_Float &sum2, EGS_Float &norm, EGS_Float &count) {
-	norm = MEV_TO_GY*current_case/source->getFluence()*scaling;
+	norm = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence()*scaling;
 	count = current_case;
 	if (!score_tlen) {
 		int nx = doseg->getNRegDir(0);
@@ -544,7 +541,7 @@ int egs_mird::startNewShower() {
 };
 
 int egs_mird::output_3ddose() {
-	EGS_Float norm = MEV_TO_GY*current_case/source->getFluence()*scaling;
+	EGS_Float norm = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence()*scaling;
 	
 	int nx = doseg->getNRegDir(0);
 	int ny = doseg->getNRegDir(1);
@@ -617,7 +614,7 @@ int egs_mird::output_3ddose() {
 }
 
 int egs_mird::output_b3ddose() {
-	EGS_Float norm = MEV_TO_GY*current_case/source->getFluence()*scaling;
+	EGS_Float norm = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence()*scaling;
 	int nx = doseg->getNRegDir(0);
 	int ny = doseg->getNRegDir(1);
 	int nz = doseg->getNRegDir(2);

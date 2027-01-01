@@ -76,6 +76,7 @@
 #include "egs_interface2.h"
 // We use egsInformation() => need the egs_functions.h header file.
 #include "egs_functions.h"
+#include "egs_constants.h"
 // We use the EGS_Input class
 #include "egs_input.h"
 // To get the maximum source energy
@@ -740,9 +741,8 @@ public:
         /* Print out kerma in scoring volume regions and the total. */
         /************************************************************/
 
-        /* Normalize to actual source fluence */
-        EGS_Float MeVtoJgtokg = 1.6021773e-10, // energy and mass conversion
-                  normD = MeVtoJgtokg*F;
+        /* Convert to Gy and normalize to actual source fluence */
+        EGS_Float normD = EGS_MEV_PER_G_TO_GY*F;
         int irmax_digits = getDigits(max_sc_reg),
             max_medl     = getMaxMedLength();
         int count = 0;
@@ -972,7 +972,7 @@ public:
         count = current_case;
         double flu = source->getFluence(),
                mCV = kerma_r[0] ? mass[0][active_reg]:mass_cv[0];
-        norm = flu > 0 ? 1.602e-10*count/(flu*mCV) : 0;
+        norm = flu > 0 ? EGS_MEV_PER_G_TO_GY*count/(flu*mCV) : 0;
         if (kerma_r[0]) {
             kerma_r[0]->currentScore(active_reg,sum,sum2);
         }

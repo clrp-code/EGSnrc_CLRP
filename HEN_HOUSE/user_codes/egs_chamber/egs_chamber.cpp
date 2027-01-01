@@ -69,6 +69,7 @@
 #include "egs_interface2.h"
 // We use egsInformation() => need the egs_functions.h header file.
 #include "egs_functions.h"
+#include "egs_constants.h"
 // We use the EGS_Input class
 #include "egs_input.h"
 // To get the maximum source energy
@@ -2975,7 +2976,7 @@ void EGS_ChamberApplication::outputResults() {
     for(int j=0; j<ngeom; j++) {
         double r,dr; dose->currentResult(j,r,dr);
         if( r > 0 ) dr = 100*dr/r; else dr = 100;
-        EGS_Float norm = 1.602e-10*current_case/source->getFluence();
+        EGS_Float norm = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence();
         norm /= mass[j];
 	//*HB_start************************
         if(pu_flag&&j) {
@@ -3081,8 +3082,8 @@ void EGS_ChamberApplication::outputResults() {
                     if (r_Martinov > 0) dr_Martinov = 100*dr_Martinov/r_Martinov;
                     else dr_Martinov = 100; // else give 100% error
  
-                    // normalize to Joule per history
-                    EGS_Float norm_Martinov = 1.60217662e-10*current_case/source->getFluence();
+                    // convert MeV/g to Gy, per history (the mass is below)
+                    EGS_Float norm_Martinov = EGS_MEV_PER_G_TO_GY*current_case/source->getFluence();
  
                     // normalize to Gy per history
                     norm_Martinov /= (*(*masses_Martinov)[i])[j];
@@ -3130,7 +3131,7 @@ void EGS_ChamberApplication::getCurrentResult(double &sum, double &sum2, double 
         double &count) {
     count = current_case; double flu = source->getFluence();
     int geom_count = do_TmpPhsp ? 1 : 0;
-    norm = flu > 0 ? 1.602e-10*count/(flu*mass[geom_count]) : 0;
+    norm = flu > 0 ? EGS_MEV_PER_G_TO_GY*count/(flu*mass[geom_count]) : 0;
     dose->currentScore(geom_count,sum,sum2);
 };
 
