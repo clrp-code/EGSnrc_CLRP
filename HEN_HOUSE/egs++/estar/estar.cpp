@@ -48,6 +48,7 @@
 #include "estar.h"
 #include "estar_dataTables.h"
 #include "egs_functions.h"
+#include "egs_constants.h"
 
 #if defined(WIN32) || defined(_WIN32)
 #  ifdef BUILD_DLL
@@ -875,7 +876,7 @@ int estarCalculation(int isCompound, int NEP, float mediaDensity, string *elemen
     // ========================================================== //
 
 
-    double rmass = 0.510999906; // this is the rest mass of an electron
+    double rmass = EGS_ELECTRON_REST_ENERGY;
 
     // The density effect is zero for energies with y = tau*(tau+2) below yq[0]
     // (see the loop over the energy grid below). For a gas at very low density
