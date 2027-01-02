@@ -65,7 +65,9 @@ def ask_compiler(folder, command):
     words = [word for word in command[:at] + command[at + 2:] if word != "-c"]
     out = subprocess.run(words + ["-MM"], cwd=folder, check=True, text=True, stdout=subprocess.PIPE).stdout
     files = out.replace("\\\n", " ").split(":", 1)[1].split()
-    return {os.path.realpath(os.path.join(folder, name)) for name in files}
+    # -MM leaves out the system headers, but Apple clang lists this file of the SDK
+    return {os.path.realpath(os.path.join(folder, name)) for name in files
+            if os.path.basename(name) != "SDKSettings.json"}
 
 
 def main():
